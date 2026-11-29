@@ -80,7 +80,8 @@ for k=1:3
  axis(ax,"image");ax.YDir="normal";ax.Color=theme.fills.gray.light;
  colormap(ax,reqml.viz.mapColormap(kind(k),257));
  reqml.viz.applyAxisConfig(ax,struct("x_limits",[min(D.x) max(D.x)],"y_limits",[min(D.z) max(D.z)],"x_decimals",1,"y_decimals",1));
- for R=D.spec.rois(:)'
+ for ri=1:numel(D.spec.rois)
+  R=D.spec.rois(ri);
   c=double(R.center_mm(:)');sz=double(R.size_mm(:)');
   rectangle(ax,"Position",[c-sz/2 sz],"EdgeColor",theme.rgb.gray.dark,"LineWidth",theme.style.line_width);
  end
