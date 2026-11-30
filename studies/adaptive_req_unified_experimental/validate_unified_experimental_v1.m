@@ -3,9 +3,10 @@ function validate_unified_experimental_v1(m,identity,j)
 % ModelBundle predates metadata.release_id; it records the actual frozen
 % model_id, model_file and model_resolution. Never accept an arbitrary
 % model merely because release_id is absent.
-required=["model_provenance_id","model_file","predictor_names","experimental_case_id", ...
+required=["model_provenance_id","model_file","experimental_case_id", ...
     "experimental_arm","experimental_processed_run","experimental_study_id","experimental_mask_applied"];
-assert(all(isfield(m,cellstr(required))),"V1 experimental provenance is incomplete.");
+missing=required(~isfield(m,cellstr(required)));
+assert(isempty(missing),"V1 experimental provenance missing: %s",strjoin(missing,", "));
 assert(string(m.model_provenance_id)=="adaptive_req_full21_unfiltered_final_v1", ...
     "V1 frozen regressor identity differs.");
 assert(endsWith(string(m.model_file),fullfile("models","adaptive_req_full21_v1","req_model.mat")), ...
@@ -16,7 +17,13 @@ else
     assert(isfield(m,"model_resolution")&&string(m.model_resolution)=="adaptive_req_full21_v1_release", ...
         "V1 historical ModelBundle provenance differs.");
 end
-names=string(m.predictor_names(:));assert(numel(names)==21&&numel(unique(names))==21);
+% The Nov-06 predictSWS implementation records neither predictor_names
+% nor release_id. The frozen model loader already verified the Full21
+% predictor order before inference; the recorded model ID and release
+% file fingerprint are the independent historical identity checks.
+if isfield(m,"predictor_names")
+    names=string(m.predictor_names(:));assert(numel(names)==21&&numel(unique(names))==21);
+end
 assert(string(m.experimental_case_id)==j.case_id&& ...
     string(m.experimental_arm)=="adaptive_req_full21_unfiltered_v1"&& ...
     string(m.experimental_study_id)=="adaptive_req_final_experimental_v1"&& ...
