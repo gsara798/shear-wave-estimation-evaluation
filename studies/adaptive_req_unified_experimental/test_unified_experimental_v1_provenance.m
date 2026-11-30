@@ -3,8 +3,10 @@ tests=functiontests(localfunctions);
 end
 function testHistoricalModelBundle(t)
 [m,I,j,g]=fixture(); %#ok<ASGLU>
+m=rmfield(m,"predictor_names"); % exact pre-ReleaseBundle schema
 validate_unified_experimental_v1(m,I,j);
 verifyFalse(t,isfield(m,"release_id"));
+verifyFalse(t,isfield(m,"predictor_names"));
 end
 function testNewReleaseBundle(t)
 [m,I,j,g]=fixture(); %#ok<ASGLU>
