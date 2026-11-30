@@ -1,6 +1,8 @@
 function D=load_unified_experimental_pair(j)
 % Paired saved estimates, never require identical historical features.
-L=load(j.v1_file,"result");V=L.result;
+L=load(j.v1_file,"result","inference_identity");V=L.result;
+assert(isfield(L,"inference_identity"),"Historical V1 lacks stage-02 inference identity.");
+validate_unified_experimental_v1(V.metadata,L.inference_identity,j);
 L=load(j.unified_file,"result","inference_identity");U=L.result;
 I=jsondecode(L.inference_identity);
 assert(string(I.version)=="unified_experimental_inference_v1"&&string(I.case_id)==j.case_id);
@@ -15,7 +17,6 @@ for k=1:2
  if isfield(m,"experimental_mask_applied"),assert(~m.experimental_mask_applied);end
  assert(isequal(size(a.cs_map),size(a.q_map),size(a.valid_mask),[numel(a.z_mm) numel(a.x_mm)]));
 end
-assert(string(V.metadata.release_id)=="adaptive_req_full21_v1");
 assert(string(U.metadata.release_id)=="adaptive_req_full21_unified_pilot_t160_leaf2_v1_development");
 assert(string(U.metadata.feature_extractor_version)=="v3_circular72_stable_radial");
 assert(isequaln(V.x_mm,U.x_mm)&&isequaln(V.z_mm,U.z_mm)&&V.metadata.patch_width_pixels==U.metadata.patch_width_pixels);
