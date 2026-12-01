@@ -51,22 +51,50 @@ if C.show_bmode
         assert(isequal(size(b),[numel(z),numel(x)])&&all(isfinite(x))&&all(isfinite(z))&& ...
             all(diff(x)>0)&&all(diff(z)>0)&&all(isfinite(b(:)))&&max(b(:))>0);
         db=20*log10(max(b/max(b(:)),1e-3));grayImage=(db+60)/60;
-        base=fullfile(out,"sws_masked_bmode");
-        if ~C.overwrite_figures&&all(isfile(base+"."+C.formats)),return;end
-        fig=figure("Visible","off","Color","w","Position",[100 100 600 700]);
-        guard=onCleanup(@()close(fig));
-        ax=axes(fig);image(ax,x,z,repmat(grayImage,1,1,3));hold(ax,"on");
-        h=imagesc(ax,Q.x_mm,Q.z_mm,after);h.AlphaData=.65*double(isfinite(after));
-        axis(ax,"image");ax.YDir="reverse";xlim(ax,[x(1) x(end)]);ylim(ax,[z(1) z(end)]);
-        colormap(ax,reqml.viz.mapColormap("sws",256));clim(ax,C.sws_limits);
-        xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");cb=colorbar(ax);cb.Label.String="SWS (m/s)";
-        reqml.viz.applyFigureStyle(fig,theme);
-        exportMaps(fig,base,C.formats);
-        clear guard
+        % Both maps share the same physical axes, display limits and opacity.
+        overlayMaps={before,after};
+        overlayNames=["sws_original_bmode","sws_masked_bmode"];
+        for k=1:2
+            base=fullfile(out,overlayNames(k));
+            if ~C.overwrite_figures&&all(isfile(base+"."+C.formats)),continue;end
+            fig=figure("Visible","off","Color","w","Position",[100 100 600 700]);
+            guard=onCleanup(@()close(fig));
+            ax=axes(fig);
+            drawBmodeOverlay(ax,Q,x,z,grayImage,overlayMaps{k},C.sws_limits);
+            reqml.viz.applyFigureStyle(fig,theme);
+            exportMaps(fig,base,C.formats);
+            clear guard
+        end
+        base=fullfile(out,"sws_before_after_bmode");
+        if C.overwrite_figures||~all(isfile(base+"."+C.formats))
+            fig=figure("Visible","off","Color","w","Position",[100 100 1050 700]);
+            guard=onCleanup(@()close(fig));
+            tl=tiledlayout(fig,1,2,"TileSpacing","compact","Padding","compact");
+            ax=nexttile(tl);
+            drawBmodeOverlay(ax,Q,x,z,grayImage,before,C.sws_limits);
+            title(ax,"Original SWS","FontWeight","normal");
+            ax=nexttile(tl);
+            drawBmodeOverlay(ax,Q,x,z,grayImage,after,C.sws_limits);
+            title(ax,sprintf("Masked SWS (%.1f%% retained)",100*nnz(Q.retained_mask)/numel(Q.retained_mask)),"FontWeight","normal");
+            reqml.viz.applyFigureStyle(fig,theme);
+            exportMaps(fig,base,C.formats);
+            clear guard
+        end
     catch e
         warning("swseval:OptionalBmode","B-mode overlay skipped: %s",e.message);
     end
 end
+end
+
+function drawBmodeOverlay(ax,Q,x,z,grayImage,v,limits)
+% Use native B-mode axes and the physical patch-center axes, not pixel indices.
+image(ax,x,z,repmat(grayImage,1,1,3));hold(ax,"on");
+h=imagesc(ax,Q.x_mm,Q.z_mm,v);h.AlphaData=.65*double(isfinite(v));
+axis(ax,"image");ax.YDir="reverse";
+xlim(ax,[x(1) x(end)]);ylim(ax,[z(1) z(end)]);
+colormap(ax,reqml.viz.mapColormap("sws",256));clim(ax,limits);
+xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");cb=colorbar(ax);cb.Label.String="SWS (m/s)";
+hold(ax,"off");
 end
 
 function drawMap(ax,Q,v,kind,limits,label,theme)

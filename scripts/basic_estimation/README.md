@@ -16,3 +16,5 @@ Outputs: estimates/<estimationRun>/REQ-ML/<model>/<frequency>Hz/M<M>/step<step>/
 Validation: scripts statically checked against the reviewed V3 and existing frozen-policy application APIs. MATLAB real-data execution and local artifact identities must be verified on the target workstation.
 
 The visualization script exports editable MATLAB FIG via savefig, in addition to the reviewed REQ-ML PNG/PDF/TIFF exporter. The original and masked maps use the same scale.
+
+When a lab B-mode with saved physical coordinates is available, visualization exports `sws_original_bmode`, `sws_masked_bmode`, and `sws_before_after_bmode` with identical SWS limits, depth orientation, B-mode background and overlay opacity. Invalid or rejected estimates are transparent rather than zero-valued. Rerun visualization only to generate these figures.
