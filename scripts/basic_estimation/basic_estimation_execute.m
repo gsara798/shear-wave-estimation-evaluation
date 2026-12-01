@@ -61,7 +61,7 @@ if action=="estimate"
     assert(startsWith(string(which("load_unified_regressor_pilot")),C.code_root+filesep));
     B=load_unified_regressor_pilot(ModelFile=string(P.regressor_file));
     assert(string(B.manifest.model_id)==modelID&& ...
-        isequal(string(B.req_predictor_names(:)),string(P.predictor_names(1:21))));
+        isequal(string(B.req_predictor_names(:)),reshape(string(P.predictor_names(1:21)),[],1)));
 end
 J.status=repmat("pending",height(J),1);J.message=strings(height(J),1);
 J.retained_pct=nan(height(J),1);

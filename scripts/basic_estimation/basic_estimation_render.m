@@ -1,6 +1,7 @@
 function basic_estimation_render(Q,j,C)
 %BASIC_ESTIMATION_RENDER Use saved maps only; physical depth increases down.
-validateattributes(C.sws_limits,{'numeric'},{'numel',2,'finite','increasing'});
+validateattributes(C.sws_limits,{'numeric'},{'numel',2,'finite'});
+assert(diff(C.sws_limits)>0,"SWS limits must increase.");
 out=fullfile(j.output_dir,"figures");if ~isfolder(out),mkdir(out);end
 theme=reqml.viz.figureTheme(FontSizePt=10,ResolutionDPI=300);
 before=double(Q.original_sws_map);before(~Q.original_valid_mask)=NaN;
@@ -17,18 +18,20 @@ for k=1:numel(maps)
     guard=onCleanup(@()close(fig));
     ax=axes(fig);drawMap(ax,Q,maps{k},kinds(k),limits{k},labels(k),theme);
     reqml.viz.applyFigureStyle(fig,theme);
-    reqml.viz.exportFigure(fig,base,Formats=C.formats,ResolutionDPI=300,PdfContentType="image");
+    exportMaps(fig,base,C.formats);
     clear guard
 end
 fig=figure("Visible","off","Color","w","Position",[100 100 1050 650]);
 guard=onCleanup(@()close(fig));
 tl=tiledlayout(fig,1,2,"TileSpacing","compact","Padding","compact");
-drawMap(nexttile(tl),Q,before,"sws",C.sws_limits,"SWS (m/s)",theme);
-drawMap(nexttile(tl),Q,after,"sws",C.sws_limits,"SWS (m/s)",theme);
+ax=nexttile(tl);drawMap(ax,Q,before,"sws",C.sws_limits,"SWS (m/s)",theme);
+title(ax,"Original SWS","FontWeight","normal");
+ax=nexttile(tl);drawMap(ax,Q,after,"sws",C.sws_limits,"SWS (m/s)",theme);
+title(ax,sprintf("Masked SWS (%.1f%% retained)",100*nnz(Q.retained_mask)/numel(Q.retained_mask)),"FontWeight","normal");
 base=fullfile(out,"sws_before_after");
 if C.overwrite_figures||~all(isfile(base+"."+C.formats))
     reqml.viz.applyFigureStyle(fig,theme);
-    reqml.viz.exportFigure(fig,base,Formats=C.formats,ResolutionDPI=300,PdfContentType="image");
+    exportMaps(fig,base,C.formats);
 end
 clear guard
 if C.show_bmode
@@ -58,7 +61,7 @@ if C.show_bmode
         colormap(ax,reqml.viz.mapColormap("sws",256));clim(ax,C.sws_limits);
         xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");cb=colorbar(ax);cb.Label.String="SWS (m/s)";
         reqml.viz.applyFigureStyle(fig,theme);
-        reqml.viz.exportFigure(fig,base,Formats=C.formats,ResolutionDPI=300,PdfContentType="image");
+        exportMaps(fig,base,C.formats);
         clear guard
     catch e
         warning("swseval:OptionalBmode","B-mode overlay skipped: %s",e.message);
@@ -74,4 +77,15 @@ else,colormap(ax,reqml.viz.mapColormap(kind,256));end
 clim(ax,limits);xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");
 cb=colorbar(ax);cb.Label.String=label;
 if kind=="mask",cb.Ticks=[0 1];cb.TickLabels=["Rejected","Retained"];end
+end
+
+function exportMaps(fig,base,formats)
+% Reviewed REQ-ML exporter accepts PNG/PDF/TIFF only; FIG uses MATLAB directly.
+formats=unique(lower(string(formats)),"stable");
+assert(~isempty(formats)&&all(ismember(formats,["png","pdf","tif","tiff","fig"])));
+other=formats(formats~="fig");
+if ~isempty(other)
+    reqml.viz.exportFigure(fig,base,Formats=other,ResolutionDPI=300,PdfContentType="image");
+end
+if any(formats=="fig"),savefig(fig,base+".fig");end
 end

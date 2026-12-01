@@ -14,3 +14,5 @@ The inference code checks tracked REQ-ML src and the development loader against 
 Outputs: estimates/<estimationRun>/REQ-ML/<model>/<frequency>Hz/M<M>/step<step>/reqml_result.mat and quality_mask_target85_v1.mat, figures in the same job directory. Reports are under analysis/<estimationRun>/<action>_reports/<timestamp>. Figures use depth increasing downward, same SWS color scale before/after, NaN shown gray. B-mode overlay skipped if physical coordinates are unavailable. Spatial SD is descriptive, not uncertainty of mean.
 
 Validation: scripts statically checked against the reviewed V3 and existing frozen-policy application APIs. MATLAB real-data execution and local artifact identities must be verified on the target workstation.
+
+The visualization script exports editable MATLAB FIG via savefig, in addition to the reviewed REQ-ML PNG/PDF/TIFF exporter. The original and masked maps use the same scale.
