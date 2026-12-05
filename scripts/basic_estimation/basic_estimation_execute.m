@@ -53,14 +53,8 @@ if action~="roi"
     end
 end
 if action=="estimate"||action=="mask"
-    % Record the active published source, not a historical development commit.
-    [status,tree]=system(sprintf('git -C "%s" rev-parse HEAD:src',C.code_root));
-    assert(status==0,"Cannot identify REQ-ML source tree.");
-    sourceTree=strtrim(string(tree));
-    [status,~]=system(sprintf('git -C "%s" diff --quiet HEAD -- src',C.code_root));
-    assert(status==0,"REQ-ML src has uncommitted changes; use a clean release worktree.");
-    B=reqml.models.loadAdaptiveREQ(ModelDirectory=C.model_directory, ...
-        LoadQualityMask=action=="mask",VerifyHashes=C.verify_hashes);
+    % Reuse a validated in-memory release across stages and experiments.
+    [B,sourceTree]=basic_estimation_model_cache(C,LoadQualityMask=(action=="mask"));
     assert(B.release_id=="adaptive_req_v1"&&B.spec.regression_model_id==modelID&& ...
         B.spec.extractor_version==extractor&&B.spec.policy_id==policyID);
     bundleID=struct("release_id",B.release_id,"regressor",fileID(B.model_file), ...
