@@ -8,8 +8,26 @@ Outputs under analysis/<estimationRun>/signal_quality/<timestamp>:
 - patch_signal_quality.csv: shared quality metrics at each estimator center, original SWS, validity and adaptive risk/retention where available.
 - roi_signal_quality.csv: patch metrics by method, frequency, M, ROI and group (all, valid, invalid, retained, rejected_valid).
 - retention_by_snr.csv: SNR bin counts and retention conditional on originally valid adaptive estimates. Nonfinite ratios excluded from binning.
-- Native and patch maps and ROI frequency curves, retained/rejected-valid comparisons and retention curves. SNR display range -10 to 30 dB; values outside are visually saturated, CSVs unchanged. Amplitude/RMS in micrometers of inter-frame displacement; native amplitude is peak harmonic amplitude, patch amplitude is RMS of local peak amplitudes.
+- Native and patch maps and ROI frequency curves, retained/rejected-valid comparisons and retention curves. Default SNR display range -8 to 8 dB; repeatability 0 to 30 dB. All maps use the published SWS colormap. Amplitude and residual upper limits use the 97th and 98th percentiles of the finite native maps at each frequency, shared between native and patch maps. Values outside limits are visually saturated; CSVs unchanged. Amplitude/RMS in micrometers of inter-frame displacement; native amplitude is peak harmonic amplitude, patch amplitude is RMS of local peak amplitudes.
 
 Quality at each patch is pooled from finite valid native pixels inside the nominal rectangular REQ patch support; equal pixel weights, not the estimator-specific Hann/boxcar weights. Ratios are formed from linear powers, never from averaging dB. Patch ROI pooled ratios weight patch centers equally; overlapping windows reuse native pixels and do not constitute independent observations. Native ROI pooled ratio uses native pixels once. Median statistics use finite values, with infinite counts reported. Invalid and zero-power cases remain explicit. The common input diagnostic does not imply that all estimators use the same spatial weighting. Quality ratios describe harmonic fidelity/repeatability, not independently measured noise or true SWS error. No causal inference from the mask association.
 
 Unit tests: runtests("tests/test_signal_quality_patch_maps.m"). Real-data MATLAB execution still required.
+
+## Additional mask diagnostics
+
+Re-run only `run_signal_quality_analysis("adaptive_req")` (or "all") using existing sidecars. Under mask_diagnostics/<ROI>_M..._step.../<frequency>Hz: risk vs harmonic SNR, complex repeatability and amplitude, with retained filled and rejected-valid open markers, and the saved mask cutoff. Each ROI and full FOV are analyzed independently; overlapping ROIs are not assigned exclusive labels. Only originally valid, scoreable patches with finite metric and risk enter risk scatters. Boxes compare retained/rejected-valid finite SNR and repeatability across frequencies, including unscoreable rejected-valid patches; tick labels give group counts. diagnostic_counts.csv records denominators, plotted counts and unscoreable counts. All use the configured figure formats.
+
+Optional variables in basic_estimation_config.m (no need to edit C struct):
+```matlab
+signalQualityHarmonicSnrCLim = [-8 8]; % use e.g. [-10 25] for higher-SNR acquisitions
+signalQualityAmplitudeCLimUM = []; % default native p97, or fixed [0 0.2]
+signalQualityResidualRmsCLimUM = []; % default native p98
+signalQualityRepeatabilityCLimDB = [0 30];
+signalQualityInterfaceType = "none"; % or "circle" or "line"
+signalQualityInterfaceParametersMm = []; % circle [cx cz radius]; line [x1 z1 x2 z2]
+```
+
+Specify the interface independently from the SWS or risk maps, e.g. using calibrated B-mode geometry or phantom design. Use the same physical coordinate system as the estimator. For circle, distance is negative inside and positive outside. For a line, the signed perpendicular distance is positive on the left of the directed line in physical x/z coordinates; the line is infinite. Distance is to the idealized boundary, not an automatically segmented interface. When configured, patch_signal_quality.csv includes signed/absolute distance, nominal circular REQ support radius and crossing flag. A patch is marked crossing if abs(distance) < radius (boundary tangency excluded); radius uses the nominal circular Hann support (gamma times half-span on the finer axis), not the rectangular quality-pooling window. This describes the nominal REQ support even for AIA. Interface scatter figures show SNR and risk against signed distance with vertical lines at zero and +/- radius, different markers for crossing vs noncrossing. interface_group_statistics.csv reports descriptive counts and medians by group, ROI and frequency. No distance figures are generated when no interface is configured; the other diagnostics still run. Geometry and color settings saved in signal_quality_settings.mat. No inference of interface from the risk or SWS maps. Counts and correlations are descriptive, not independent statistical samples or evidence of true estimation error.
+
+Interface geometry tests: runtests("tests/test_signal_quality_interface.m").

@@ -11,6 +11,13 @@ assert(size(bounds,1)==numel(names)&&size(bounds,2)==4&&all(isfinite(bounds),"al
     all(bounds(:,2)>bounds(:,1)&bounds(:,4)>bounds(:,3))&&numel(unique(names))==numel(names)&& ...
     ~any(names=="full_fov"),"Invalid ROI definitions.");
 names=[names;"full_fov"];bounds=[bounds; -Inf Inf -Inf Inf];
+% Explicit geometry only; no inference from SWS, risk, or ROI bounds.
+o=C.signal_quality;
+basic_signal_quality_interface(0,0,1,o.interface_type,o.interface_parameters_mm);
+if o.interface_type=="none"
+    fprintf("Interface diagnostics skipped: configure signalQualityInterfaceType and signalQualityInterfaceParametersMm.\n");
+end
+signal_quality_settings=o;save(fullfile(root,"signal_quality_settings.mat"),"signal_quality_settings");
 parts={};roiParts={};binParts={};nativeParts={};
 J.status=repmat("pending",height(J),1);J.message=strings(height(J),1);
 lastHz=NaN;Q=[];w=[];P=[];lastM=NaN;lastX=[];lastZ=[];
@@ -58,6 +65,17 @@ for i=1:height(J)
             "sws_valid","retained","risk","scoreable","n_native","n_fit_valid","n_repeatability_valid","fit_valid_pct", ...
             "signal_power_m2","residual_power_m2","harmonic_snr_db","amplitude_rms_um","residual_rms_um", ...
             "complex_mean_power_m2","complex_variability_m2","complex_repeatability_db"]);
+        % Circular Hann's positive support radius (gamma=1 in release).
+        % The nominal quality pooling itself remains rectangular.
+        F=reqml.config.default_feature_config("M",j.M,"cs_guess",3);
+        radius=1e3*F.gamma_win*h*min(w.coordinates.dx_m,w.coordinates.dz_m);
+        [distance,crosses]=basic_signal_quality_interface(X,Z,radius,o.interface_type,o.interface_parameters_mm);
+        T.interface_signed_distance_mm=distance(:);
+        T.interface_abs_distance_mm=abs(distance(:));
+        T.nominal_req_support_radius_mm=repmat(radius,n,1);
+        T.nominal_req_interface_crosses=crosses(:);
+        T.mask_cutoff=nan(n,1);
+        if V.has_quality_mask,T.mask_cutoff(:)=V.cutoff;end
         parts{end+1}=T; %#ok<AGROW>
         [A,B]=patchRois(T,names,bounds,V.has_quality_mask);
         roiParts{end+1}=A; %#ok<AGROW>
@@ -74,7 +92,11 @@ for i=1:height(J)
     end
 end
 writetable(J,fullfile(root,"summary.csv"));
-if ~isempty(parts),writetable(vertcat(parts{:}),fullfile(root,"patch_signal_quality.csv"));end
+patchTable=table();
+if ~isempty(parts)
+    patchTable=vertcat(parts{:});
+    writetable(patchTable,fullfile(root,"patch_signal_quality.csv"));
+end
 if ~isempty(nativeParts),writetable(vertcat(nativeParts{:}),fullfile(root,"native_roi_signal_quality.csv"));end
 if ~isempty(roiParts)
     A=vertcat(roiParts{:});writetable(A,fullfile(root,"roi_signal_quality.csv"));
@@ -83,6 +105,7 @@ if ~isempty(binParts)
     B=vertcat(binParts{:});writetable(B,fullfile(root,"retention_by_snr.csv"));
 else,B=table();end
 if ~isempty(A),basic_signal_quality_summary_plots(A,B,C,root);end
+if ~isempty(patchTable),basic_signal_quality_scatter_plots(patchTable,C,root);end
 S=struct("output_directory",root,"Jobs",J,"ROI",A,"RetentionBySNR",B);
 fprintf("Signal quality analysis: %s\n",root);
 assert(~any(J.status=="failed"),"Some signal quality jobs failed. Inspect summary.csv.");
