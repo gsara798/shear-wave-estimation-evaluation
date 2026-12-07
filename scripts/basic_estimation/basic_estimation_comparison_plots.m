@@ -36,17 +36,23 @@ for k=1:height(combos)
     cv=[R.cv_pct;R.common_cv_pct];cvRange=[0,1.1*max([1;cv(isfinite(cv))])];
     for name=names(:)'
         X=R(R.roi==name,:);base=fullfile(out,"comparison_"+string(matlab.lang.makeValidName(char(name))));
-        metricPlot(X,"estimator",methods,methodColors(methods),"mean_sws_m_s","sd_sws_m_s", ...
+        metricPlot(X,"estimator",methods,methodColors(methods,theme),"mean_sws_m_s","sd_sws_m_s", ...
             "SWS [m/s]",swRange,theme,base+"_sws"+suffix,C.formats);
-        metricPlot(X,"estimator",methods,methodColors(methods),"cv_pct","", ...
+        metricPlot(X,"estimator",methods,methodColors(methods,theme),"cv_pct","", ...
             "Spatial CV [%]",cvRange,theme,base+"_cv"+suffix,C.formats);
-        metricPlot(X,"estimator",methods,methodColors(methods),"coverage_pct","", ...
-            "Coverage [%]",[0 100],theme,base+"_coverage"+suffix,C.formats);
+        % Only the masked method has a retention figure. Numerical valid
+        % coverage for all methods remains in the exported ROI table.
+        masked=methods(methods=="adaptive_req_masked");
+        if ~isempty(masked)
+            Xm=X(X.estimator=="adaptive_req_masked",:);
+            metricPlot(Xm,"estimator",masked,methodColors(masked,theme),"coverage_pct","", ...
+                "Retention [%]",[0 100],theme,base+"_retention"+suffix,C.formats);
+        end
         unmasked=methods(methods~="adaptive_req_masked");
         if numel(unmasked)>1
-            metricPlot(X,"estimator",unmasked,methodColors(unmasked),"common_mean_sws_m_s","common_sd_sws_m_s", ...
+            metricPlot(X,"estimator",unmasked,methodColors(unmasked,theme),"common_mean_sws_m_s","common_sd_sws_m_s", ...
                 "SWS [m/s]",swRange,theme,base+"_common_sws"+suffix,C.formats);
-            metricPlot(X,"estimator",unmasked,methodColors(unmasked),"common_cv_pct","", ...
+            metricPlot(X,"estimator",unmasked,methodColors(unmasked,theme),"common_cv_pct","", ...
                 "Spatial CV [%]",cvRange,theme,base+"_common_cv"+suffix,C.formats);
         end
     end
@@ -57,9 +63,10 @@ for k=1:height(combos)
             swRange,theme,base+"_sws"+suffix,C.formats);
         metricPlot(X,"roi",names,roiColors(names),"cv_pct","","Spatial CV [%]", ...
             cvRange,theme,base+"_cv"+suffix,C.formats);
-        if method=="adaptive_req_masked",label="Retention [%]";else,label="Valid coverage [%]";end
-        metricPlot(X,"roi",names,roiColors(names),"coverage_pct","",label,[0 100], ...
-            theme,base+"_coverage"+suffix,C.formats);
+        if method=="adaptive_req_masked"
+            metricPlot(X,"roi",names,roiColors(names),"coverage_pct","","Retention [%]",[0 100], ...
+                theme,base+"_retention"+suffix,C.formats);
+        end
     end
 end
 % Independent physical ROI maps (and B-mode overlays when aligned).
@@ -73,9 +80,11 @@ end
 S=struct("source_csv",source,"output_directory",out,"n_rows",height(T));
 fprintf("ROI plots: %s\n",out);
 end
-function c=methodColors(names)
+function c=methodColors(names,theme)
+% Use the shared paper palette rather than hard-coded approximations.
 known=["adaptive_req","adaptive_req_masked","req_directional","req_diffuse","aia"];
-palette=[.18 .40 .73;.15 .59 .49;.85 .43 .10;.55 .32 .70;.35 .38 .42];
+palette=[theme.rgb.green.main;theme.rgb.teal.main;theme.rgb.orange.main; ...
+    theme.rgb.yellow.main;theme.rgb.blue.main];
 [tf,ix]=ismember(names,known);assert(all(tf));c=palette(ix,:);
 end
 function c=roiColors(names)
