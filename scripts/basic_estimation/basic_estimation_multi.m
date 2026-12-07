@@ -18,7 +18,11 @@ if action=="mask"
     if ~C.apply_quality_mask||~any(C.estimators=="adaptive_req")
         fprintf("Quality mask skipped (disabled or Adaptive REQ not selected).\n");S=J([],:);return
     end
-    S=basic_estimation_execute(C,"mask");return
+    S=basic_estimation_execute(C,"mask",false);
+    S.estimator=repmat("adaptive_req",height(S),1);
+    out=fullfile(root,"multi_mask_reports",string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
+    mkdir(out);writetable(S,fullfile(out,"summary.csv"));
+    assert(~any(S.status=="failed"),"Some mask jobs failed. Inspect summary.csv.");return
 end
 if action=="estimate"
     % Keep the existing adaptive checkpoint contract byte-for-byte.
@@ -29,7 +33,7 @@ if action=="estimate"
             for i=find(adaptive)'
                 ix=A.frequency_hz==J.frequency_hz(i)&A.M==J.M(i)&A.step_pixels==J.step_pixels(i);
                 assert(nnz(ix)==1);
-                J.status(i)=A.status(ix);J.message(i)=A.message(ix);
+                J.status(i)=A.status(ix);J.message(i)=A.message(ix);J.coverage_pct(i)=A.coverage_pct(ix);
             end
         catch e
             J.status(adaptive)="failed";J.message(adaptive)=string(getReport(e,"extended","hyperlinks","off"));

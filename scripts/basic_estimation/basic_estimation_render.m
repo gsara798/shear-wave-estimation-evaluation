@@ -65,6 +65,17 @@ if C.show_bmode
         assert(isequal(size(b),[numel(z),numel(x)])&&all(isfinite(x))&&all(isfinite(z))&& ...
             all(diff(x)>0)&&all(diff(z)>0)&&all(isfinite(b(:)))&&max(b(:))>0);
         db=20*log10(max(b/max(b(:)),1e-3));grayImage=(db+60)/60;
+        if isfield(C,"draw_rois")&&C.draw_rois&&~isempty(C.roi_names)
+            base=fullfile(out,"roi_bmode");
+            if C.overwrite_figures||~all(isfile(base+"."+C.formats))
+                fig=figure("Visible","off","Color","w","Position",[100 100 600 700]);
+                guard=onCleanup(@()close(fig));
+                ax=axes(fig);imagesc(ax,x,z,db);axis(ax,"image");ax.YDir="reverse";
+                colormap(ax,gray(256));clim(ax,[-60 0]);cb=colorbar(ax);cb.Label.String="B-mode magnitude [dB re. maximum]";
+                xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");drawRois(ax,C);
+                reqml.viz.applyFigureStyle(fig,theme);exportMaps(fig,base,C.formats);clear guard
+            end
+        end
         % Both maps share the same physical axes, display limits and opacity.
         overlayMaps={before,after};
         overlayNames=["sws_original_bmode","sws_masked_bmode"];

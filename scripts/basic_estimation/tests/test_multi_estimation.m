@@ -42,3 +42,15 @@ function Q=view(method,map,valid)
 Q=struct("estimator",method,"original_sws_map",map,"original_valid_mask",valid, ...
     "has_quality_mask",false,"x_mm",[0 1],"z_mm",[0;1],"frequency_hz",400,"M",2,"step_pixels",2);
 end
+
+function testJobInventory(t)
+root=string(tempname);mkdir(fullfile(root,"processed","not_filtered","300Hz"));
+guard=onCleanup(@()rmdir(root,"s")); %#ok<NASGU>
+C=struct("experiment_root",root,"processed_run","not_filtered","estimation_run","adaptive_req_v1", ...
+    "frequencies","all","M_values",[1.5 2],"step_pixels",2);
+J=basic_estimation_jobs(C);verifyEqual(t,height(J),8);
+a=J(J.estimator=="adaptive_req"&J.M==2,:);
+verifyEqual(t,a.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ-ML", ...
+    "adaptive_req_full21_unified_pilot_t160_leaf2_v1","300Hz","M2","step2","reqml_result.mat"));
+verifyEqual(t,numel(unique(J.estimate_file)),height(J));
+end

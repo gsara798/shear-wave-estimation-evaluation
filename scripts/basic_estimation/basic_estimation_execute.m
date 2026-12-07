@@ -64,7 +64,7 @@ if action=="estimate"||action=="mask"
     fprintf("Published release %s | frozen cutoff %.17g\n",B.release_id,B.risk_threshold);
 end
 J.status=repmat("pending",height(J),1);J.message=strings(height(J),1);
-J.retained_pct=nan(height(J),1);
+J.retained_pct=nan(height(J),1);J.coverage_pct=nan(height(J),1);
 roiParts=cell(height(J),1);
 for i=1:height(J)
     j=J(i,:);
@@ -94,6 +94,7 @@ for i=1:height(J)
                 R=result;J.status(i)="completed";
             end
             verifyResult(R,j,B);
+            J.coverage_pct(i)=100*nnz(R.valid_mask)/numel(R.valid_mask);
         elseif action=="mask"
             L=load(j.estimate_file,"result","identity");R=L.result;
             verifyResult(R,j,B);
