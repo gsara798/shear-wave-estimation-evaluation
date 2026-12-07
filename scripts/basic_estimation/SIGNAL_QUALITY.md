@@ -31,3 +31,33 @@ signalQualityInterfaceParametersMm = []; % circle [cx cz radius]; line [x1 z1 x2
 Specify the interface independently from the SWS or risk maps, e.g. using calibrated B-mode geometry or phantom design. Use the same physical coordinate system as the estimator. For circle, distance is negative inside and positive outside. For a line, the signed perpendicular distance is positive on the left of the directed line in physical x/z coordinates; the line is infinite. Distance is to the idealized boundary, not an automatically segmented interface. When configured, patch_signal_quality.csv includes signed/absolute distance, nominal circular REQ support radius and crossing flag. A patch is marked crossing if abs(distance) < radius (boundary tangency excluded); radius uses the nominal circular Hann support (gamma times half-span on the finer axis), not the rectangular quality-pooling window. This describes the nominal REQ support even for AIA. Interface scatter figures show SNR and risk against signed distance with vertical lines at zero and +/- radius, different markers for crossing vs noncrossing. interface_group_statistics.csv reports descriptive counts and medians by group, ROI and frequency. No distance figures are generated when no interface is configured; the other diagnostics still run. Geometry and color settings saved in signal_quality_settings.mat. No inference of interface from the risk or SWS maps. Counts and correlations are descriptive, not independent statistical samples or evidence of true estimation error.
 
 Interface geometry tests: runtests("tests/test_signal_quality_interface.m").
+
+## Standalone visually selected inclusion / interface / background zones
+
+`S=run_signal_quality_zones(signalResult.output_directory,[20 26],4,12)`
+(example coordinates/radii only; replace with independent B-mode measurements, in mm).
+No edit to basic_estimation_config.m. Reads the existing patch_signal_quality.csv
+with adaptive quality mask, requires the published visualization package only.
+Optional BoundsMm=[xmin xmax zmin zmax] excludes external phantom boundaries;
+Formats, ReqmlCodeRoot, MinBinCount (default 10), SnrEdges and
+RepeatabilityEdges can be overridden as name-value arguments.
+
+Three disjoint center zones use fixed physical radii at all frequencies and M:
+r <= inner = inclusion, inner < r < outer = interface, r >= outer = background.
+This is a visual center-based stratification, not a measured patch purity or
+proof that a patch is homogeneous. Choose geometry without looking at risk/SWS,
+save it and avoid tuning after inspecting retention. Window support still varies
+with frequency. Check the exported zone maps. Optional BoundsMm restricts
+centers only, not their entire support.
+
+Each new zone_analysis/<timestamp> contains the settings, patch_zone_quality.csv,
+zone_summary.csv (all centers, originally valid, retained/rejected),
+zone_quality_distributions.csv (finite counts and quartiles, including risk),
+zone_retention_bins.csv (conditional retention, denominator and plot flag),
+zone maps, retained/rejected boxplots for SNR/repeatability/amplitude/residual,
+and retention vs SNR/repeatability by zone across frequencies and by frequency
+across zones. Empty groups remain explicit in tables, no fictitious boxes.
+Bins with fewer than MinBinCount finite originally valid patches are not drawn
+but remain in the CSV. Missing bins break lines. Counts are descriptive;
+overlapping patches are not independent. No re-estimation or mask changes.
+Tests: runtests("tests/test_signal_quality_radial_zones.m").
