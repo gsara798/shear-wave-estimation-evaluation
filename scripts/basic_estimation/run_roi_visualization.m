@@ -1,5 +1,6 @@
-%% Plot saved ROI statistics and ROI locations (no model loading)
-scriptRoot = string(fileparts(mfilename("fullpath")));
-addpath(scriptRoot,"-begin");
-basic_estimation_config;
-roiPlotResult = basic_estimation_plot_roi_stats(C);
+function roiPlotResult=run_roi_visualization(requested)
+% Optional estimator name(s) or "all"; defaults to basic_estimation_config.
+if nargin==0,requested=strings(0,1);end
+C=basic_estimation_settings(requested);
+roiPlotResult=basic_estimation_multi(C,"roi_plot");
+end

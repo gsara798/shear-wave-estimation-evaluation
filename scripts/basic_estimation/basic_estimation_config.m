@@ -1,8 +1,12 @@
-%% Shared settings for the four basic scripts
+%% Shared settings for experimental estimators
 % Edit this file once, then run each run_*.m independently.
 experimentRoot = "/path/to/experiment";
 processedRun = "not_filtered_concat";
 estimationRun = "adaptive_req_v1";
+
+% Select a subset, or "all". Existing local configs default to adaptive_req.
+estimators = "adaptive_req"; % ["adaptive_req","req_directional","req_diffuse","aia"]
+applyQualityMask = true; % adaptive REQ only
 
 % Published REQ-ML source and portable trained-model bundle.
 reqmlCodeRoot = fullfile(getenv("HOME"),"local","req-ml-paper");

@@ -1,0 +1,44 @@
+function tests=test_multi_estimation
+tests=functiontests(localfunctions);
+end
+function testSelection(t)
+[C,names]=basic_estimation_selection(struct(),"all",true,[]);
+verifyEqual(t,names,["adaptive_req","req_directional","req_diffuse","aia"]);
+verifyTrue(t,C.apply_quality_mask);
+[~,names]=basic_estimation_selection(struct(),"all",false,["aia","req_diffuse","aia"]);
+verifyEqual(t,names,["req_diffuse","aia"]);
+end
+function testNativeAndCommonSupport(t)
+C=struct("roi_names","inclusion","roi_bounds_mm",[0 1 0 1]);
+A=view("adaptive_req",[1 2;3 4],logical([1 1;1 0]));
+A.has_quality_mask=true;A.retained_mask=logical([1 0;1 0]);A.masked_sws_map=[1 NaN;3 NaN];
+B=view("aia",[4 8;12 16],logical([0 1;1 1]));
+T=basic_estimation_comparison_roi({A;B},C,true);T=T(T.roi=="inclusion",:);
+a=T(T.estimator=="adaptive_req",:);b=T(T.estimator=="aia",:);m=T(T.estimator=="adaptive_req_masked",:);
+verifyEqual(t,a.n_centers,4);verifyEqual(t,a.n_valid,3);verifyEqual(t,a.coverage_pct,75);
+verifyEqual(t,a.mean_sws_m_s,2);verifyEqual(t,a.n_common,2);verifyEqual(t,a.common_mean_sws_m_s,2.5);
+verifyEqual(t,b.common_mean_sws_m_s,10);verifyEqual(t,b.common_coverage_pct,50);
+verifyEqual(t,m.coverage_pct,50);verifyEqual(t,m.mean_sws_m_s,2);verifyTrue(t,isnan(m.n_common));
+end
+function testIncompleteAndEmpty(t)
+C=struct("roi_names","outside","roi_bounds_mm",[9 10 9 10]);
+A=view("aia",[1 2;3 4],logical([1 0;0 0]));
+T=basic_estimation_comparison_roi({A},C,false);
+a=T(T.roi=="outside",:);f=T(T.roi=="full_fov",:);
+verifyEqual(t,a.n_centers,0);verifyTrue(t,isnan(a.coverage_pct));
+verifyTrue(t,isnan(f.sd_sws_m_s));verifyTrue(t,isnan(f.cv_pct));verifyTrue(t,isnan(f.n_common));
+end
+function testDifferentAxes(t)
+C=struct("roi_names",strings(0,1),"roi_bounds_mm",zeros(0,4));
+A=view("aia",ones(2),true(2));B=A;B.x_mm=[0 2];
+try
+    basic_estimation_comparison_roi({A,B},C,true);
+    error("test:NoError","Expected mismatch");
+catch e
+    verifyTrue(t,contains(e.message,"Patch centers differ"));
+end
+end
+function Q=view(method,map,valid)
+Q=struct("estimator",method,"original_sws_map",map,"original_valid_mask",valid, ...
+    "has_quality_mask",false,"x_mm",[0 1],"z_mm",[0;1],"frequency_hz",400,"M",2,"step_pixels",2);
+end

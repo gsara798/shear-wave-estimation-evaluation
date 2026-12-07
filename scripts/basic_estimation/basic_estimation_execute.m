@@ -1,9 +1,10 @@
-function J=basic_estimation_execute(C,action)
+function J=basic_estimation_execute(C,action,throwOnFailure)
 %BASIC_ESTIMATION_EXECUTE Generic experimental orchestration; REQ-ML is read-only.
 % No training, calibration, reprocessing or assumptions about tissue truth.
 arguments
     C (1,1) struct
     action (1,1) string {mustBeMember(action,["estimate","mask","visualize","roi"])}
+    throwOnFailure (1,1) logical = true
 end
 modelID="adaptive_req_full21_unified_pilot_t160_leaf2_v1";
 extractor="v3_circular72_stable_radial";
@@ -148,7 +149,7 @@ if action=="roi"
     if ~isempty(roiParts),writetable(vertcat(roiParts{:}),fullfile(out,"roi_statistics.csv"));end
 end
 fprintf("Report: %s\n",out);disp(J(:,["frequency_hz","M","status","retained_pct","message"]));
-assert(~any(J.status=="failed"),"Some jobs failed. Inspect summary.csv.");
+if throwOnFailure,assert(~any(J.status=="failed"),"Some jobs failed. Inspect summary.csv.");end
 end
 
 function id=inferenceIdentity(j,C,bundleID,sourceTree)

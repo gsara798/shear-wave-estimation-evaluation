@@ -5,22 +5,35 @@ assert(diff(C.sws_limits)>0,"SWS limits must increase.");
 out=fullfile(j.output_dir,"figures");if ~isfolder(out),mkdir(out);end
 theme=reqml.viz.figureTheme(FontSizePt=10,ResolutionDPI=300);
 before=double(Q.original_sws_map);before(~Q.original_valid_mask)=NaN;
-after=double(Q.masked_sws_map);
+hasMask=~isfield(Q,"has_quality_mask")||Q.has_quality_mask;
+hasQ=~isfield(Q,"has_quantile")||Q.has_quantile;
+after=[];if hasMask,after=double(Q.masked_sws_map);end
+if ~hasMask
+    maps={before};names="sws_original";labels="SWS (m/s)";kinds="sws";limits={C.sws_limits};
+    if hasQ,maps{end+1}=double(Q.q_map);names(end+1)="predicted_quantile";labels(end+1)="Predicted quantile";kinds(end+1)="q";limits{end+1}=[0 1];end
+else
 maps={before,after,double(Q.q_map),double(Q.risk_score_map),double(Q.retained_mask)};
 names=["sws_original","sws_masked","predicted_quantile","risk_score","quality_mask"];
 labels=["SWS (m/s)","SWS (m/s)","Predicted quantile","Risk score","Retained"];
 kinds=["sws","sws","q","scalar","mask"];
 limits={C.sws_limits,C.sws_limits,[0 1],[0 1],[-.5 1.5]};
+end
+if isfield(C,"draw_rois")&&C.draw_rois
+    if hasMask,maps={before,after};names=["roi_sws_before","roi_sws_after"];else,maps={before};names="roi_sws_before";end
+    labels=repmat("SWS (m/s)",1,numel(maps));kinds=repmat("sws",1,numel(maps));limits=repmat({C.sws_limits},1,numel(maps));
+end
 for k=1:numel(maps)
     base=fullfile(out,names(k));
     if ~C.overwrite_figures&&all(isfile(base+"."+C.formats)),continue;end
     fig=figure("Visible","off","Color","w","Position",[100 100 600 650]);
     guard=onCleanup(@()close(fig));
     ax=axes(fig);drawMap(ax,Q,maps{k},kinds(k),limits{k},labels(k),theme);
+    drawRois(ax,C);
     reqml.viz.applyFigureStyle(fig,theme);
     exportMaps(fig,base,C.formats);
     clear guard
 end
+if hasMask&&~(isfield(C,"draw_rois")&&C.draw_rois)
 fig=figure("Visible","off","Color","w","Position",[100 100 1050 650]);
 guard=onCleanup(@()close(fig));
 tl=tiledlayout(fig,1,2,"TileSpacing","compact","Padding","compact");
@@ -34,6 +47,7 @@ if C.overwrite_figures||~all(isfile(base+"."+C.formats))
     exportMaps(fig,base,C.formats);
 end
 clear guard
+end
 if C.show_bmode
     % Only overlay a lab B-mode with explicitly saved physical axes.
     % Never infer alignment merely from matching image dimensions.
@@ -54,19 +68,22 @@ if C.show_bmode
         % Both maps share the same physical axes, display limits and opacity.
         overlayMaps={before,after};
         overlayNames=["sws_original_bmode","sws_masked_bmode"];
-        for k=1:2
+        if ~hasMask,overlayMaps={before};overlayNames="sws_original_bmode";end
+        if isfield(C,"draw_rois")&&C.draw_rois,overlayNames="roi_"+overlayNames;end
+        for k=1:numel(overlayMaps)
             base=fullfile(out,overlayNames(k));
             if ~C.overwrite_figures&&all(isfile(base+"."+C.formats)),continue;end
             fig=figure("Visible","off","Color","w","Position",[100 100 600 700]);
             guard=onCleanup(@()close(fig));
             ax=axes(fig);
             drawBmodeOverlay(ax,Q,x,z,grayImage,overlayMaps{k},C.sws_limits);
+            drawRois(ax,C);
             reqml.viz.applyFigureStyle(fig,theme);
             exportMaps(fig,base,C.formats);
             clear guard
         end
         base=fullfile(out,"sws_before_after_bmode");
-        if C.overwrite_figures||~all(isfile(base+"."+C.formats))
+        if hasMask&&~(isfield(C,"draw_rois")&&C.draw_rois)&&(C.overwrite_figures||~all(isfile(base+"."+C.formats)))
             fig=figure("Visible","off","Color","w","Position",[100 100 1050 700]);
             guard=onCleanup(@()close(fig));
             tl=tiledlayout(fig,1,2,"TileSpacing","compact","Padding","compact");
@@ -116,4 +133,19 @@ if ~isempty(other)
     reqml.viz.exportFigure(fig,base,Formats=other,ResolutionDPI=300,PdfContentType="image");
 end
 if any(formats=="fig"),savefig(fig,base+".fig");end
+end
+
+function drawRois(ax,C)
+if ~isfield(C,"draw_rois")||~C.draw_rois,return;end
+hold(ax,"on");names=string(C.roi_names(:));colors=lines(numel(names));
+for k=1:numel(names)
+    name=lower(names(k));c=colors(k,:);
+    if contains(name,"inclusion")||contains(name,"hard"),c=[.20 .40 .82];end
+    if contains(name,"background")||contains(name,"soft"),c=[.86 .25 .25];end
+    b=C.roi_bounds_mm(k,:);
+    rectangle(ax,"Position",[b(1) b(3) b(2)-b(1) b(4)-b(3)],"EdgeColor",c,"LineWidth",1.8);
+    text(ax,b(1),b(3),replace(names(k),"_"," "),"Color",c,"BackgroundColor","w","FontSize",9, ...
+        "VerticalAlignment","bottom","Interpreter","none","Clipping","on");
+end
+hold(ax,"off");
 end

@@ -1,0 +1,110 @@
+function S=basic_estimation_comparison_plots(J,C,root)
+%BASIC_ESTIMATION_COMPARISON_PLOTS Plot a matching saved multi-estimator ROI report.
+% No model loading, estimator inference or mask scoring.
+signature=basic_estimation_roi_signature(J,C);
+d=dir(fullfile(root,"multi_roi_reports","*","roi_signature.mat"));
+assert(~isempty(d),"Run run_roi_analysis first.");
+[~,ix]=sort(string({d.folder}),"descend");source="";
+for k=ix(:)'
+    L=load(fullfile(d(k).folder,d(k).name),"signature");
+    if isequaln(L.signature,signature)
+        source=fullfile(d(k).folder,"roi_statistics.csv");break
+    end
+end
+assert(source~=""&&isfile(source),"No ROI report matches current inputs, estimators and ROI bounds. Run run_roi_analysis.");
+T=readtable(source,"TextType","string");
+names=string(C.roi_names(:));if isempty(names),names="full_fov";end
+T=T(ismember(T.roi,names),:);
+methods=C.estimators;
+if C.apply_quality_mask&&any(methods=="adaptive_req")
+    methods=["adaptive_req","adaptive_req_masked",methods(methods~="adaptive_req")];
+end
+assert(height(T)==height(unique(T(:,["frequency_hz","M","step_pixels","estimator","roi"])))&& ...
+    height(T)==numel(names)*(height(J)+nnz(J.estimator=="adaptive_req")*double(C.apply_quality_mask)), ...
+    "ROI report is incomplete or duplicated.");
+out=fullfile(root,"roi_figures",string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));mkdir(out);
+writetable(T,fullfile(out,"plotted_roi_statistics.csv"));
+theme=reqml.viz.figureTheme(FontSizePt=10,ResolutionDPI=300);
+combos=unique(T(:,["M","step_pixels"]),"rows","stable");
+for k=1:height(combos)
+    M=combos.M(k);step=combos.step_pixels(k);R=T(T.M==M&T.step_pixels==step,:);
+    suffix="_M"+replace(string(M),".","p")+"_step"+string(step);
+    % Shared vertical limits across methods and ROIs, including common support.
+    sw=[C.sws_limits(:);R.mean_sws_m_s;R.mean_sws_m_s-R.sd_sws_m_s;R.mean_sws_m_s+R.sd_sws_m_s; ...
+        R.common_mean_sws_m_s;R.common_mean_sws_m_s-R.common_sd_sws_m_s;R.common_mean_sws_m_s+R.common_sd_sws_m_s];
+    sw=sw(isfinite(sw));swRange=[max(0,min(sw)),max(sw)];
+    cv=[R.cv_pct;R.common_cv_pct];cvRange=[0,1.1*max([1;cv(isfinite(cv))])];
+    for name=names(:)'
+        X=R(R.roi==name,:);base=fullfile(out,"comparison_"+string(matlab.lang.makeValidName(char(name))));
+        metricPlot(X,"estimator",methods,methodColors(methods),"mean_sws_m_s","sd_sws_m_s", ...
+            "SWS [m/s]",swRange,theme,base+"_sws"+suffix,C.formats);
+        metricPlot(X,"estimator",methods,methodColors(methods),"cv_pct","", ...
+            "Spatial CV [%]",cvRange,theme,base+"_cv"+suffix,C.formats);
+        metricPlot(X,"estimator",methods,methodColors(methods),"coverage_pct","", ...
+            "Coverage [%]",[0 100],theme,base+"_coverage"+suffix,C.formats);
+        unmasked=methods(methods~="adaptive_req_masked");
+        if numel(unmasked)>1
+            metricPlot(X,"estimator",unmasked,methodColors(unmasked),"common_mean_sws_m_s","common_sd_sws_m_s", ...
+                "SWS [m/s]",swRange,theme,base+"_common_sws"+suffix,C.formats);
+            metricPlot(X,"estimator",unmasked,methodColors(unmasked),"common_cv_pct","", ...
+                "Spatial CV [%]",cvRange,theme,base+"_common_cv"+suffix,C.formats);
+        end
+    end
+    % Preserve per-method ROI curves with standard inclusion/background colors.
+    for method=methods
+        X=R(R.estimator==method,:);base=fullfile(out,method);
+        metricPlot(X,"roi",names,roiColors(names),"mean_sws_m_s","sd_sws_m_s","SWS [m/s]", ...
+            swRange,theme,base+"_sws"+suffix,C.formats);
+        metricPlot(X,"roi",names,roiColors(names),"cv_pct","","Spatial CV [%]", ...
+            cvRange,theme,base+"_cv"+suffix,C.formats);
+        if method=="adaptive_req_masked",label="Retention [%]";else,label="Valid coverage [%]";end
+        metricPlot(X,"roi",names,roiColors(names),"coverage_pct","",label,[0 100], ...
+            theme,base+"_coverage"+suffix,C.formats);
+    end
+end
+% Independent physical ROI maps (and B-mode overlays when aligned).
+C.draw_rois=true;
+for k=1:height(J)
+    j=J(k,:);Q=basic_estimation_view(j,C);
+    j.output_dir=fullfile(out,"maps",j.estimator,sprintf("%gHz",j.frequency_hz), ...
+        "M"+string(j.M),"step"+string(j.step_pixels));
+    basic_estimation_render(Q,j,C);
+end
+S=struct("source_csv",source,"output_directory",out,"n_rows",height(T));
+fprintf("ROI plots: %s\n",out);
+end
+function c=methodColors(names)
+known=["adaptive_req","adaptive_req_masked","req_directional","req_diffuse","aia"];
+palette=[.18 .40 .73;.15 .59 .49;.85 .43 .10;.55 .32 .70;.35 .38 .42];
+[tf,ix]=ismember(names,known);assert(all(tf));c=palette(ix,:);
+end
+function c=roiColors(names)
+c=lines(numel(names));
+for k=1:numel(names)
+    name=lower(names(k));
+    if contains(name,"inclusion")||contains(name,"hard"),c(k,:)=[.20 .40 .82];end
+    if contains(name,"background")||contains(name,"soft"),c(k,:)=[.86 .25 .25];end
+end
+end
+function metricPlot(T,key,names,colors,yName,sdName,yLabel,yRange,theme,base,formats)
+fig=figure("Visible","off","Color","w","Position",[100 100 680 470]);
+guard=onCleanup(@()close(fig)); %#ok<NASGU>
+ax=axes(fig);hold(ax,"on");
+for k=1:numel(names)
+    R=sortrows(T(T.(key)==names(k),:),"frequency_hz");
+    y=R.(yName);c=colors(k,:);
+    plot(ax,R.frequency_hz,y,"-o","Color",c,"MarkerFaceColor",c,"LineWidth",1.5, ...
+        "MarkerSize",5,"DisplayName",replace(names(k),"_"," "));
+    if sdName~=""
+        sd=R.(sdName);ok=isfinite(y)&isfinite(sd);
+        errorbar(ax,R.frequency_hz(ok),y(ok),sd(ok),"LineStyle","none","Color",c, ...
+            "LineWidth",1.2,"CapSize",6,"HandleVisibility","off");
+    end
+end
+xlabel(ax,"Frequency [Hz]");ylabel(ax,yLabel);xticks(ax,unique(T.frequency_hz));ylim(ax,yRange);
+legend(ax,"Location","best","Interpreter","none");box(ax,"on");
+reqml.viz.applyFigureStyle(fig,theme);
+formats=unique(lower(string(formats)),"stable");other=formats(formats~="fig");
+if ~isempty(other),reqml.viz.exportFigure(fig,base,Formats=other,ResolutionDPI=300,PdfContentType="vector");end
+if any(formats=="fig"),savefig(fig,base+".fig");end
+end
