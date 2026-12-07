@@ -155,16 +155,7 @@ end
 
 function drawBmode(sample,C,names,colors,theme,base)
 try
-    S=load(sample,"wavefield_sample");w=S.wavefield_sample;a=w.acquisition;
-    if ~isfield(a,"bmode_available")||~a.bmode_available|| ...
-            ~isfield(a,"acquisition_format")||string(a.acquisition_format)~="verasonics_lab"
-        fprintf("B-mode ROI plot skipped: absent or no verified axes.\n");return
-    end
-    source=string(w.provenance.source_file);name=string(a.bmode_variable);
-    V=load(source,char(name),"metadata");b=abs(double(V.(char(name))));
-    x=double(V.metadata.map.bmodeXmm(:)');z=double(V.metadata.map.bmodeZmm(:));
-    assert(isequal(size(b),[numel(z),numel(x)])&&all(isfinite(x))&&all(isfinite(z))&& ...
-        all(diff(x)>0)&&all(diff(z)>0)&&all(isfinite(b(:)))&&max(b(:))>0);
+    [b,x,z]=basic_estimation_load_bmode(sample);
 catch e
     warning("swseval:OptionalBmode","B-mode ROI plot skipped: %s",e.message);return
 end

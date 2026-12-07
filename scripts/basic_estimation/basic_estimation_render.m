@@ -49,21 +49,10 @@ end
 clear guard
 end
 if C.show_bmode
-    % Only overlay a lab B-mode with explicitly saved physical axes.
-    % Never infer alignment merely from matching image dimensions.
+    % Use explicit lab axes or the validated legacy native IQ grid.
     try
-        S=load(j.sample_file,"wavefield_sample");w=S.wavefield_sample;
-        a=w.acquisition;
-        if ~isfield(a,"bmode_available")||~a.bmode_available|| ...
-                ~isfield(a,"acquisition_format")||string(a.acquisition_format)~="verasonics_lab"
-            fprintf("  B-mode overlay skipped: absent or no verified physical axes.\n");return
-        end
-        source=string(w.provenance.source_file);name=string(a.bmode_variable);
-        if ~isfile(source),fprintf("  B-mode raw file unavailable.\n");return;end
-        V=load(source,char(name),"metadata");b=abs(double(V.(char(name))));
-        x=double(V.metadata.map.bmodeXmm(:)');z=double(V.metadata.map.bmodeZmm(:));
-        assert(isequal(size(b),[numel(z),numel(x)])&&all(isfinite(x))&&all(isfinite(z))&& ...
-            all(diff(x)>0)&&all(diff(z)>0)&&all(isfinite(b(:)))&&max(b(:))>0);
+        [b,x,z,format]=basic_estimation_load_bmode(j.sample_file);
+        fprintf("  B-mode overlay: %s | native physical axes [mm]\n",format);
         db=20*log10(max(b/max(b(:)),1e-3));grayImage=(db+60)/60;
         if isfield(C,"draw_rois")&&C.draw_rois&&~isempty(C.roi_names)
             base=fullfile(out,"roi_bmode");
