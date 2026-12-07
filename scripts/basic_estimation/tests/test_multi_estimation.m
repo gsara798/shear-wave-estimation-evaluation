@@ -54,3 +54,19 @@ verifyEqual(t,a.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ-M
     "adaptive_req_full21_unified_pilot_t160_leaf2_v1","300Hz","M2","step2","reqml_result.mat"));
 verifyEqual(t,numel(unique(J.estimate_file)),height(J));
 end
+
+function testAiaIsotropicNoChange(t)
+P=complex(magic(5),flipud(magic(5)));[Q,d]=basic_estimation_aia_isotropic_patch(P,.0003,.0003);
+verifyEqual(t,Q,P);verifyEqual(t,d,.0003);
+end
+function testAiaAnisotropicComplexInterpolation(t)
+for spacing=[.0002 .0004;.0004 .0002]'
+    dx=spacing(1);dz=spacing(2);[X,Z]=meshgrid((-2:2)*dx,(-2:2)*dz);
+    P=2+3e3*X-2e3*Z+1i*(1-5e3*X+4e3*Z);
+    [Q,d]=basic_estimation_aia_isotropic_patch(P,dx,dz);
+    [Xi,Zi]=meshgrid((-2:2)*min(dx,dz));
+    expected=2+3e3*Xi-2e3*Zi+1i*(1-5e3*Xi+4e3*Zi);
+    verifyEqual(t,Q,expected,"AbsTol",1e-12);verifyEqual(t,d,min(dx,dz));
+    verifyEqual(t,Q(3,3),P(3,3),"AbsTol",1e-12);
+end
+end

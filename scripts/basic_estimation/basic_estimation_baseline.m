@@ -6,12 +6,18 @@ id.version="basic_baseline_inference_v1";id.estimator=j.estimator;id.source_tree
 if isfile(j.estimate_file)
     assert(C.resume,"Estimate exists; select a new estimationRun.");
     [R,old]=basic_estimation_read_result(j,C);
+    if j.estimator=="aia"&&isfield(R.metadata,"isotropization")
+        id.aia_isotropization="native_center_linear_v1";
+    end
     assert(isequaln(old,id),"Saved baseline identity changed; select a new estimationRun.");
     status="reused";return
 end
 switch j.estimator
     case "aia"
-        R=reqml.predictAiaSWS(j.sample_file,M=j.M,StepPixels=j.step_pixels,UseParallel=C.use_parallel,NumAngles=180);
+        R=basic_estimation_predict_aia(j.sample_file,j.M,j.step_pixels,C.use_parallel);
+        if isfield(R.metadata,"isotropization")
+            id.aia_isotropization="native_center_linear_v1";
+        end
         % Keep fit diagnostics, not spectra (AIA has none).
     otherwise
         field="SingleWave";if j.estimator=="req_diffuse",field="Diffuse3D";end

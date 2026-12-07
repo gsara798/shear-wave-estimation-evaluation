@@ -12,6 +12,16 @@ else
     assert(id.version=="basic_baseline_inference_v1"&&id.estimator==j.estimator);
     if j.estimator=="aia"
         assert(R.metadata.version=="aia_xz_boxcar_v1"&&R.metadata.num_angles==180);
+        if isfield(R.metadata,"isotropization")
+            A=R.metadata.isotropization;
+            assert(isfield(id,"aia_isotropization")&&id.aia_isotropization=="native_center_linear_v1"&& ...
+                A.policy==id.aia_isotropization&&A.applied&&A.center_grid=="native"&& ...
+                A.isotropic_spacing_m==min(A.native_dx_m,A.native_dz_m)&& ...
+                R.metadata.dx_m==A.isotropic_spacing_m&&R.metadata.dz_m==A.isotropic_spacing_m, ...
+                "Saved AIA isotropization metadata mismatch.");
+        else
+            assert(~isfield(id,"aia_isotropization"),"Missing AIA isotropization metadata.");
+        end
     else
         fields=["SingleWave","Diffuse3D"];names=["req_directional","req_diffuse"];
         assert(R.metadata.field_type==fields(names==j.estimator)&&R.metadata.quantile_source=="discrete_theory");
