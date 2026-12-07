@@ -2,8 +2,9 @@ function S=run_signal_quality_zones(reportDirectory,centerMm,innerRadiusMm,outer
 %RUN_SIGNAL_QUALITY_ZONES Standalone visually defined circular zone analysis.
 % Example (illustrative numbers only):
 % S=run_signal_quality_zones(signalResult.output_directory,[20 26],4,12);
-% Reads an existing patch_signal_quality.csv. No raw data, models, inference,
-% quality calculation or basic_estimation_config needed. The caller supplies
+% Reads an existing patch_signal_quality.csv. No models, inference,
+% quality calculation or basic_estimation_config needed. Optional B-mode
+% verification reads only the recorded native B-mode and metadata. The caller supplies
 % geometry from B-mode/phantom design, not the risk or SWS maps.
 arguments
     reportDirectory {mustBeTextScalar}
@@ -13,12 +14,18 @@ arguments
     o.BoundsMm (1,4) double = [-Inf Inf -Inf Inf]
     o.Formats (1,:) string = ["png","pdf","fig"]
     o.ReqmlCodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
+    o.ShowBModeOverlay (1,1) logical = true
+    o.ReferenceSampleFile (1,1) string = ""
+    o.BModeDBRange (1,2) double {mustBeFinite} = [-60 0]
+    o.ZoneAlpha (1,1) double {mustBeGreaterThanOrEqual(o.ZoneAlpha,0),mustBeLessThanOrEqual(o.ZoneAlpha,1)} = 0.18
+    o.ShowPatchCenters (1,1) logical = false
     o.MinBinCount (1,1) double {mustBeInteger,mustBePositive} = 10
     o.SnrEdges (1,:) double = [-Inf -10 0 5 10 15 20 30 Inf]
     o.RepeatabilityEdges (1,:) double = [-Inf 10 15 20 25 30 35 40 Inf]
 end
 reportDirectory=string(reportDirectory);
 assert(innerRadiusMm<outerRadiusMm,"Inner radius must be smaller than outer radius.");
+assert(o.BModeDBRange(1)<o.BModeDBRange(2),"Invalid B-mode display range.");
 assert(~isempty(o.Formats)&&all(ismember(lower(o.Formats),["png","pdf","fig","tif","tiff"])));
 for e={o.SnrEdges,o.RepeatabilityEdges}
     v=e{1};assert(numel(v)>=3&&v(1)==-Inf&&v(end)==Inf&&all(diff(v)>0),"Edges must increase from -Inf to Inf.");
@@ -51,11 +58,28 @@ assert(~isfolder(out),"Output directory already exists.");mkdir(out);
 settings=struct("center_mm",centerMm,"radii_mm",radii,"bounds_mm",o.BoundsMm, ...
     "min_bin_count",o.MinBinCount,"snr_edges",o.SnrEdges,"repeatability_edges",o.RepeatabilityEdges, ...
     "source_csv",source,"definition","visual_fixed_radial_center_zones_v1");
-save(fullfile(out,"zone_settings.mat"),"settings");
+settings.show_bmode_overlay=o.ShowBModeOverlay;settings.reference_sample_requested=o.ReferenceSampleFile;
+settings.bmode_db_range=o.BModeDBRange;settings.zone_alpha=o.ZoneAlpha;settings.show_patch_centers=o.ShowPatchCenters;
 writetable(T,fullfile(out,"patch_zone_quality.csv"));
 theme=reqml.viz.figureTheme(FontSizePt=10,ResolutionDPI=300);
 zones=["inclusion","interface","background"];
 zc=[theme.rgb.blue.main;theme.rgb.orange.main;theme.rgb.green.main];
+overlay=struct("status","disabled","reference_sample","","frequency_hz",NaN,"message","");
+if o.ShowBModeOverlay
+    try
+        [sample,hz]=basic_signal_quality_zone_reference(reportDirectory,T,o.ReferenceSampleFile);
+        overlay.reference_sample=sample;overlay.frequency_hz=hz;
+        basic_signal_quality_zone_bmode(sample,T(T.frequency_hz==hz,:),centerMm,radii,o.BoundsMm, ...
+            zones,zc,o,theme,fullfile(out,"bmode_zone_overlay"));
+        overlay.status="completed";
+        fprintf("B-mode zone overlay: %g Hz | %s\n",hz,sample);
+    catch e
+        overlay.status="skipped";overlay.message=string(e.message);
+        warning("Zone analysis B-mode overlay skipped: %s",e.message);
+    end
+end
+settings.bmode_overlay=overlay;
+save(fullfile(out,"zone_settings.mat"),"settings");
 metrics=["harmonic_snr_db","complex_repeatability_db","amplitude_rms_um","residual_rms_um","risk"];
 labels=["Harmonic signal-to-residual ratio [dB]","Complex repeatability [dB]", ...
     "Patch harmonic RMS amplitude [um]","Residual RMS [um]","Predicted risk"];
@@ -115,7 +139,7 @@ end
 writetable(A,fullfile(out,"zone_summary.csv"));
 writetable(D,fullfile(out,"zone_quality_distributions.csv"));
 writetable(B,fullfile(out,"zone_retention_bins.csv"));
-S=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B);
+S=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 fprintf("Zone analysis: %s\n",out);disp(A);
 end
 

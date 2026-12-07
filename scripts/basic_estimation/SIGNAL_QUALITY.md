@@ -61,3 +61,22 @@ Bins with fewer than MinBinCount finite originally valid patches are not drawn
 but remain in the CSV. Missing bins break lines. Counts are descriptive;
 overlapping patches are not independent. No re-estimation or mask changes.
 Tests: runtests("tests/test_signal_quality_radial_zones.m").
+
+### B-mode zone verification
+
+By default the standalone zone analysis also exports bmode_zone_overlay in the
+requested formats (PNG/PDF/FIG by default), using the lowest completed adaptive
+frequency in the same report's summary.csv. ReferenceSampleFile can select
+another sample from that report. The existing verified lab/legacy B-mode
+loader reads the original image and physical axes, not the IQ movie. No
+re-estimation, no resampling of SWS. The same radial zone classifier is applied
+to the native B-mode grid; colors are disjoint and limited to BoundsMm. Circle
+outlines, center and finite bounds are drawn for geometry checking. The
+shading describes geometric center zones, not the availability of estimated
+patches or the quality mask. ShowPatchCenters=true adds unique analysis
+centers from the reference frequency (all reported M/step combinations).
+Optional BModeDBRange=[-60 0], ZoneAlpha=0.18, ShowBModeOverlay=false.
+If native axes or sample provenance cannot be verified, the overlay is skipped
+with a warning and status in S.BModeOverlay and zone_settings.mat; other
+statistics and plots still run. PDFs of this transparency map use image export.
+Tests: runtests("tests/test_signal_quality_zone_reference.m").
