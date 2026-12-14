@@ -1,0 +1,205 @@
+function F=run_paper_experimental_final_figures(reports,o)
+%RUN_PAPER_EXPERIMENTAL_FINAL_FIGURES Frequency curves and mechanical comparison.
+% Reads the explicitly selected four ROI CSVs (e.g. Pexp.Reports).
+% Uses the fixed rounded published REQ bands; never loads models or estimates.
+% Native ROI summaries and common-unmasked summaries are kept separate.
+arguments
+    reports table
+    o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
+    o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
+    o.Formats (1,:) string = ["png","pdf"]
+    o.Visible (1,1) logical = false
+end
+ids=["inc_sact","inc_rswe","bil_sact","bil_rswe"];
+methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
+labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive + QM"];
+freq=(300:100:600)';
+assert(all(ismember(["case_id","roi_csv"],string(reports.Properties.VariableNames))));
+assert(height(reports)==4&&all(ismember(ids,string(reports.case_id)))&&numel(unique(reports.case_id))==4, ...
+    "Supply exactly the four paper ROI reports.");
+assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
+old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
+addpath(fullfile(o.CodeRoot,"src"),"-begin");
+theme=reqml.viz.figureTheme(FontSizePt=8,ResolutionDPI=300);
+B=paper_mechanical_bands();
+parts=cell(4,1);
+for k=1:4
+    file=string(reports.roi_csv(string(reports.case_id)==ids(k)));
+    assert(isfile(file)&&contains(file,filesep+"analysis"+filesep+"not_filtered"+filesep+"multi_roi_reports"+filesep), ...
+        "Expected a saved unfiltered multi-estimator ROI report: %s",file);
+    T=readtable(file,TextType="string");
+    T=T(T.M==2&T.step_pixels==2&ismember(T.frequency_hz,freq),:);
+    if k<=2,rois=["background","inclusion"];coords=[26 31 10 15;16 21 21 26];
+    elseif k==3,rois=["soft","hard"];coords=[11 27 13 15;11 27 24 26];
+    else,rois=["soft","hard"];coords=[10 28 11 13;10 28 23 25];end
+    T=T(ismember(T.roi,[rois,"full_fov"])&ismember(T.estimator,methods),:);
+    key=["frequency_hz","estimator","roi"];
+    assert(height(T)==60&&height(unique(T(:,key)))==60,"Incomplete or duplicate report: %s",ids(k));
+    for j=1:2
+        v=table2array(T(T.roi==rois(j),["xmin_mm","xmax_mm","zmin_mm","zmax_mm"]));
+        assert(all(abs(v-coords(j,:))<1e-9,"all"),"ROI bounds changed: %s",ids(k));
+    end
+    T.case_id=repmat(ids(k),height(T),1);
+    T.source_csv=repmat(file,height(T),1);
+    parts{k}=T;
+end
+A=vertcat(parts{:});
+T=innerjoin(A(A.roi~="full_fov",:),B,Keys=["case_id","roi","frequency_hz"]);
+assert(height(T)==160,"Reference join is incomplete.");
+T.distance_to_band_m_s=bandDistance(T.mean_sws_m_s,T.band_min_m_s,T.band_max_m_s);
+T.common_distance_to_band_m_s=bandDistance(T.common_mean_sws_m_s,T.band_min_m_s,T.band_max_m_s);
+T.common_distance_to_band_m_s(T.estimator=="adaptive_req_masked")=NaN;
+% Preserve empty ROI means as NaN, including fully rejected frequencies.
+[g,S]=findgroups(T(:,["case_id","roi","estimator"]));
+S.n_frequencies=splitapply(@numel,T.frequency_hz,g);
+for field=["mean_sws_m_s","sd_sws_m_s","cv_pct","distance_to_band_m_s", ...
+        "common_distance_to_band_m_s","common_cv_pct","coverage_pct"]
+    S.("mean_"+field)=splitapply(@finiteMean,T.(field),g);
+    S.("n_finite_"+field)=splitapply(@(x)nnz(isfinite(x)),T.(field),g);
+end
+S.sd_across_frequency_m_s=splitapply(@finiteSD,T.mean_sws_m_s,g);
+S.is_approximate_reference=true(height(S),1);
+% Matched-frequency comparison of native adaptive and masked ROI means.
+U=T(T.estimator=="adaptive_req",["case_id","roi","frequency_hz","distance_to_band_m_s"]);
+U=renamevars(U,"distance_to_band_m_s","before_distance_m_s");
+V=T(T.estimator=="adaptive_req_masked",["case_id","roi","frequency_hz","distance_to_band_m_s","coverage_pct"]);
+V=renamevars(V,"distance_to_band_m_s","after_distance_m_s");
+Q=innerjoin(U,V,Keys=["case_id","roi","frequency_hz"]);
+Q.paired=isfinite(Q.before_distance_m_s)&isfinite(Q.after_distance_m_s);
+Q.before_distance_m_s(~Q.paired)=NaN;Q.after_distance_m_s(~Q.paired)=NaN;
+[h,P]=findgroups(Q(:,["case_id","roi"]));
+P.n_paired_frequencies=splitapply(@nnz,Q.paired,h);
+P.mean_before_distance_m_s=splitapply(@finiteMean,Q.before_distance_m_s,h);
+P.mean_after_distance_m_s=splitapply(@finiteMean,Q.after_distance_m_s,h);
+P.mean_coverage_pct=splitapply(@finiteMean,Q.coverage_pct,h);
+out=fullfile(o.OutputRoot,string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
+mkdir(out);
+writetable(B,fullfile(out,"mechanical_reference_bands.csv"));
+writetable(reports,fullfile(out,"source_reports.csv"));
+writetable(T,fullfile(out,"roi_mechanical_by_frequency.csv"));
+writetable(S,fullfile(out,"roi_mechanical_summary.csv"));
+writetable(P,fullfile(out,"adaptive_paired_frequency_summary.csv"));
+writetable(A(A.roi=="full_fov",:),fullfile(out,"full_fov_statistics.csv"));
+% Equal axes for all before/after material plots; never clip spatial SD.
+yr=[T.mean_sws_m_s;T.mean_sws_m_s-T.sd_sws_m_s;T.mean_sws_m_s+T.sd_sws_m_s; ...
+    T.band_min_m_s;T.band_max_m_s];
+yr=yr(isfinite(yr));lim=[max(0,floor(2*min(yr))/2),ceil(2*max(yr))/2];
+if lim(2)<=lim(1),lim(2)=lim(1)+1;end
+colors=[theme.paper.directional;theme.paper.diffuse;theme.paper.aia;theme.paper.adaptive;theme.paper.adaptive_masked];
+for method=["adaptive_req","adaptive_req_masked"]
+    stage="before";if method=="adaptive_req_masked",stage="after";end
+    f=newFig(theme,theme.figure.double_column_width_in,theme.figure.paper_panel_height_in,o.Visible);
+    tl=tiledlayout(f,1,2,"TileSpacing","compact","Padding","compact");
+    for k=1:2
+        geom=["bilayer","inclusion"];geom=geom(k);
+        ax=nexttile(tl);materialPanel(ax,T,B,geom,method,lim,theme,k==1);
+        title(ax,upperFirst(geom),"FontWeight","normal");
+    end
+    finish(f,theme,o,fullfile(out,"sws_frequency_"+stage));
+    for geom=["bilayer","inclusion"]
+        f=newFig(theme,theme.figure.paper_two_panel_width_in,theme.figure.paper_panel_height_in,o.Visible);
+        ax=axes(f,"Position",[.19 .18 .77 .77]);
+        materialPanel(ax,T,B,geom,method,lim,theme,geom=="bilayer");
+        finish(f,theme,o,fullfile(out,"sws_frequency_"+stage+"_"+geom));
+    end
+end
+% Method comparison: each material and excitation has its own panel.
+for geom=["bilayer","inclusion"]
+    if geom=="bilayer",caseIDs=["bil_sact","bil_rswe"];rois=["soft","hard"];
+    else,caseIDs=["inc_sact","inc_rswe"];rois=["background","inclusion"];end
+    f=newFig(theme,theme.figure.double_column_width_in,2*theme.figure.paper_row_height_in,o.Visible);
+    tl=tiledlayout(f,2,2,"TileSpacing","compact","Padding","compact");
+    for i=1:2
+        for j=1:2
+            ax=nexttile(tl);hold(ax,"on");
+            R=T(T.case_id==caseIDs(i)&T.roi==rois(j),:);
+            K=B(B.case_id==caseIDs(i)&B.roi==rois(j),:);
+            c=theme.paper.material_background;if j==2,c=theme.paper.material_inclusion;end
+            band(ax,K,c);
+            hh=gobjects(1,5);
+            for m=1:5
+                W=sortrows(R(R.estimator==methods(m),:),"frequency_hz");
+                style="-";mark="o";if m==5,style="--";mark="s";end
+                hh(m)=curve(ax,W,colors(m,:),style,mark);
+            end
+            axesStyle(ax,lim);
+            exc=["SAct","RSWE"];title(ax,exc(i)+" - "+upperFirst(rois(j)),"FontWeight","normal");
+            if i==1&&j==1,legend(ax,hh,labels,"Location","best","Box","off","FontSize",6.5);end
+        end
+    end
+    finish(f,theme,o,fullfile(out,"sws_frequency_comparison_"+geom));
+end
+% Whole available FoV coverage, distinct from native ROI band agreement.
+f=newFig(theme,theme.figure.paper_two_panel_width_in,theme.figure.paper_panel_height_in,o.Visible);
+ax=axes(f);hold(ax,"on");hh=gobjects(1,4);
+for k=1:4
+    R=sortrows(A(A.case_id==ids(k)&A.roi=="full_fov"&A.estimator=="adaptive_req_masked",:),"frequency_hz");
+    cc=theme.paper.material_inclusion;if k>=3,cc=theme.paper.material_background;end
+    st="-";mk="o";if mod(k,2)==0,st="--";mk="s";end
+    hh(k)=plot(ax,R.frequency_hz,R.coverage_pct,"LineStyle",st,"Marker",mk,"Color",cc, ...
+        "MarkerFaceColor",cc,"LineWidth",1.3,"MarkerSize",4);
+end
+axesStyle(ax,[0 100]);ylabel(ax,"Retained centers (%)");
+legend(ax,hh,["Inclusion SAct","Inclusion RSWE","Bilayer SAct","Bilayer RSWE"], ...
+    "Location","best","Box","off","FontSize",7);
+finish(f,theme,o,fullfile(out,"retention_full_fov"));
+F=struct("output_directory",out,"Bands",B,"ByFrequency",T,"Summary",S,"PairedFrequency",P);
+disp(S(:,["case_id","roi","estimator","mean_distance_to_band_m_s","n_finite_distance_to_band_m_s","mean_cv_pct","mean_coverage_pct"]));
+fprintf("Paper experimental figures: %s\n",out);
+end
+function d=bandDistance(x,lo,hi)
+d=nan(size(x));ok=isfinite(x);d(ok)=max(0,max(lo(ok)-x(ok),x(ok)-hi(ok)));
+end
+function v=finiteMean(x)
+x=x(isfinite(x));v=NaN;if ~isempty(x),v=mean(x);end
+end
+function v=finiteSD(x)
+x=x(isfinite(x));v=NaN;if numel(x)>1,v=std(x,0);end
+end
+function s=upperFirst(s)
+s=upper(extractBefore(s,2))+extractAfter(s,1);
+end
+function f=newFig(~,w,h,visible)
+vis="off";if visible,vis="on";end
+f=figure("Units","inches","Position",[1 1 w h],"Color","w","Visible",vis);
+end
+function band(ax,B,c)
+B=sortrows(B,"frequency_hz");x=B.frequency_hz;
+% Opaque pastel fill avoids transparency artifacts in vector PDF.
+patch(ax,[x;flipud(x)],[B.band_min_m_s;flipud(B.band_max_m_s)], ...
+    .16*c+.84*[1 1 1],"EdgeColor","none","HandleVisibility","off");
+end
+function h=curve(ax,R,c,style,mark)
+h=plot(ax,R.frequency_hz,R.mean_sws_m_s,"LineStyle",style,"Marker",mark, ...
+    "Color",c,"MarkerFaceColor",c,"MarkerSize",4,"LineWidth",1.3);
+ok=isfinite(R.mean_sws_m_s)&isfinite(R.sd_sws_m_s);
+errorbar(ax,R.frequency_hz(ok),R.mean_sws_m_s(ok),R.sd_sws_m_s(ok), ...
+    "LineStyle","none","Color",c,"LineWidth",.8,"CapSize",4,"HandleVisibility","off");
+end
+function materialPanel(ax,T,B,geom,method,lim,t,showLegend)
+hold(ax,"on");
+if geom=="bilayer",ids=["bil_sact","bil_rswe"];rois=["soft","hard"];
+else,ids=["inc_sact","inc_rswe"];rois=["background","inclusion"];end
+cc=[t.paper.material_background;t.paper.material_inclusion];
+for j=1:2,band(ax,B(B.case_id==ids(1)&B.roi==rois(j),:),cc(j,:));end
+hh=gobjects(1,4);ll=strings(1,4);
+for j=1:2
+    for k=1:2
+        R=sortrows(T(T.case_id==ids(k)&T.roi==rois(j)&T.estimator==method,:),"frequency_hz");
+        st="-";mk="o";exc="SAct";if k==2,st="--";mk="s";exc="RSWE";end
+        p=2*(j-1)+k;hh(p)=curve(ax,R,cc(j,:),st,mk);
+        mat=["5%","10%"];ll(p)=mat(j)+" "+exc;
+    end
+end
+axesStyle(ax,lim);
+if showLegend,legend(ax,hh,ll,"Location","best","Box","off","NumColumns",2,"FontSize",7);end
+end
+function axesStyle(ax,lim)
+xlabel(ax,"Frequency (Hz)");ylabel(ax,"SWS (m/s)");
+xlim(ax,[280 620]);xticks(ax,300:100:600);ylim(ax,lim);box(ax,"on");grid(ax,"off");
+end
+function finish(f,t,o,stem)
+reqml.viz.applyFigureStyle(f,t);
+reqml.viz.exportFigure(f,stem,Formats=o.Formats,ResolutionDPI=300,PdfContentType="vector");
+if ~o.Visible,close(f);end
+end
