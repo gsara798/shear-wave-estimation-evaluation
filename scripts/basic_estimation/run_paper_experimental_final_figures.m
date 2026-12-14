@@ -11,11 +11,11 @@ arguments
     o.Visible (1,1) logical = false
 end
 ids=["inc_sact","inc_rswe","bil_sact","bil_rswe"];
-% Manuscript terminology from the original REQ phantom study.
+% Manuscript terminology: approximate experimental propagation regimes.
 % Keep acquisition IDs unchanged; the labels describe excitation geometry.
-configuration=table(ids(:),["DFC";"PDFC";"DFC";"PDFC"], ...
-    ["Directional field configuration";"Partially diffuse field configuration"; ...
-     "Directional field configuration";"Partially diffuse field configuration"], ...
+configuration=table(ids(:),["Directional-like";"Diffuse-like";"Directional-like";"Diffuse-like"], ...
+    ["Directional-like field configuration";"Diffuse-like field configuration"; ...
+     "Directional-like field configuration";"Diffuse-like field configuration"], ...
     'VariableNames',["case_id","configuration_short","configuration_label"]);
 methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
 labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive + QM"];
@@ -130,7 +130,7 @@ for geom=["bilayer","inclusion"]
                 hh(m)=curve(ax,W,colors(m,:),style,mark);
             end
             axesStyle(ax,lim);
-            exc=["Directional","Partially diffuse"];title(ax,exc(i)+" - "+upperFirst(rois(j)),"FontWeight","normal");
+            exc=["Directional-like","Diffuse-like"];title(ax,exc(i)+" - "+upperFirst(rois(j)),"FontWeight","normal");
             if i==1&&j==1,legend(ax,hh,labels,"Location","best","Box","off","FontSize",6.5);end
         end
     end
@@ -147,7 +147,7 @@ for k=1:4
         "MarkerFaceColor",cc,"LineWidth",1.3,"MarkerSize",4);
 end
 axesStyle(ax,[0 100]);ylabel(ax,"Retained centers (%)");
-legend(ax,hh,["Inclusion DFC","Inclusion PDFC","Bilayer DFC","Bilayer PDFC"], ...
+legend(ax,hh,["Inclusion directional-like","Inclusion diffuse-like","Bilayer directional-like","Bilayer diffuse-like"], ...
     "Location","best","Box","off","FontSize",7);
 finish(f,theme,o,fullfile(out,"retention_full_fov"));
 F=struct("output_directory",out,"Bands",B,"ByFrequency",T,"Summary",S,"PairedFrequency",P,"Configurations",configuration);
@@ -193,13 +193,13 @@ hh=gobjects(1,4);ll=strings(1,4);
 for j=1:2
     for k=1:2
         R=sortrows(T(T.case_id==ids(k)&T.roi==rois(j)&T.estimator==method,:),"frequency_hz");
-        st="-";mk="o";exc="DFC";if k==2,st="--";mk="s";exc="PDFC";end
+        st="-";mk="o";exc="Directional-like";if k==2,st="--";mk="s";exc="Diffuse-like";end
         p=2*(j-1)+k;hh(p)=curve(ax,R,cc(j,:),st,mk);
         mat=["5%","10%"];ll(p)=mat(j)+" "+exc;
     end
 end
 axesStyle(ax,lim);
-if showLegend,legend(ax,hh,ll,"Location","best","Box","off","NumColumns",2,"FontSize",7);end
+if showLegend,legend(ax,hh,ll,"Location","best","Box","off","NumColumns",1,"FontSize",7);end
 end
 function axesStyle(ax,lim)
 xlabel(ax,"Frequency (Hz)");ylabel(ax,"SWS (m/s)");
