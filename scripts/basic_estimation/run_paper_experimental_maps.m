@@ -10,8 +10,16 @@ arguments
     o.SwsColorLimits (1,2) double = [1.5 3.5]
     o.Formats (1,:) string = ["png","pdf"]
     o.IncludeIndividual (1,1) logical = true
+    o.ShowBmodeOverlay (1,1) logical = true
+    o.BmodeRangeDB (1,2) double = [-60 0]
+    o.SwsOverlayAlpha (1,1) double {mustBeGreaterThanOrEqual(o.SwsOverlayAlpha,0),mustBeLessThanOrEqual(o.SwsOverlayAlpha,1)} = .82
+    o.WavefieldOverlayAlpha (1,1) double {mustBeGreaterThanOrEqual(o.WavefieldOverlayAlpha,0),mustBeLessThanOrEqual(o.WavefieldOverlayAlpha,1)} = .55
+    % Default: each panel preserves its native physical extent and aspect.
+    % False: all panels within a row use that acquisition's B-mode extent.
+    o.UseMapExtentForOverlay (1,1) logical = true
 end
 assert(all(isfinite(o.SwsColorLimits))&&diff(o.SwsColorLimits)>0);
+assert(all(isfinite(o.BmodeRangeDB))&&diff(o.BmodeRangeDB)>0);
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
 old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
 addpath(fullfile(o.CodeRoot,"src"),"-begin");
@@ -41,7 +49,7 @@ for r=1:4
     wx=S.axes.x_m(:)'*1000;wz=S.axes.z_m(:)*1000;
     D{r,2}=struct("x",wx,"z",wz,"v",u/scale);
     [b,x,z]=basic_estimation_load_bmode(sample);
-    D{r,1}=struct("x",x,"z",z,"v",20*log10(max(b/max(b(:)),1e-3)));
+    D{r,1}=struct("x",x,"z",z,"v",20*log10(max(b/max(b(:)),realmin("double"))));
     xl=[min(xl(1),min(wx)),max(xl(2),max(wx))];
     zl=[min(zl(1),min(wz)),max(zl(2),max(wz))];
     ref=[];
@@ -80,34 +88,55 @@ for r=1:4
 end
 out=fullfile(o.OutputRoot,"maps_"+string(o.Frequency)+"Hz_"+string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
 mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
-% Union of available wavefield / patch-center extents, same mm scale in all rows.
-% B-mode is shown on that extent, not stretched to the estimation grid.
-left=.92;right=.12;bottom=.86;top=.38;gx=.045;gy=.12;w=t.figure.double_column_width_in;
-aw=(w-left-right-6*gx)/7;ah=aw*diff(zl)/diff(xl);
-h=bottom+4*ah+3*gy+top;
+% Native limits per panel. Keep the bilayer and inclusion depths independent.
+% SWS maps within a row share the previously validated patch-center grid.
+% Each panel has equal physical x/z aspect; the column width is fixed for layout.
+px=cell(4,7);pz=cell(4,7);E=table();
+left=.90;right=.12;bottom=.84;top=.38;gy=.28;w=t.figure.double_column_width_in;
+gx=[.20 .20 .055 .055 .055 .055];aw=(w-left-right-sum(gx))/7;
+xpos=left+[0 cumsum(aw+gx)];
+ah=zeros(4,7);
+for r=1:4
+    for k=1:7
+        V=D{r,k};
+        if ~o.UseMapExtentForOverlay,V=D{r,1};end
+        px{r,k}=[min(V.x) max(V.x)];pz{r,k}=[min(V.z) max(V.z)];
+        assert(diff(px{r,k})>0&&diff(pz{r,k})>0);
+        ah(r,k)=aw*diff(pz{r,k})/diff(px{r,k});
+        E=[E;table(ids(r),names(k),px{r,k}(1),px{r,k}(2),pz{r,k}(1),pz{r,k}(2), ...
+            'VariableNames',["case_id","panel","xmin_mm","xmax_mm","zmin_mm","zmax_mm"])]; %#ok<AGROW>
+    end
+end
+writetable(E,fullfile(out,"panel_extents_mm.csv"));
+rowH=max(ah,[],2);
+h=bottom+sum(rowH)+3*gy+top;
 f=figure("Visible","off","Color","w","Units","inches","Position",[1 1 w h]);
 clean=onCleanup(@()close(f)); %#ok<NASGU>
 ax=gobjects(4,7);pos=cell(4,7);
 for r=1:4
     for k=1:7
-        pos{r,k}=[left+(k-1)*(aw+gx),bottom+(4-r)*(ah+gy),aw,ah];
+        rowBottom=bottom+sum(rowH(r+1:end))+(4-r)*gy;
+        pos{r,k}=[xpos(k),rowBottom+(rowH(r)-ah(r,k))/2,aw,ah(r,k)];
         ax(r,k)=axes(f,"Units","inches","Position",pos{r,k},"PositionConstraint","innerposition");
-        drawPanel(ax(r,k),D{r,k},k,bounds{r},xl,zl,t,o.SwsColorLimits);
-        if r==1,title(ax(r,k),headers{k},"FontSize",7,"FontWeight","normal");end
-        if r<4,xticks(ax(r,k),[]);end
-        if k>1,yticks(ax(r,k),[]);else
-            ylabel(ax(r,k),[rowNames{r};"z (mm)"],"FontSize",7);
+        drawPanel(ax(r,k),D{r,k},D{r,1},k,bounds{r},px{r,k},pz{r,k},t,o);
+        if r==1
+            % Align column headings independently of the individual map heights.
+            annotation(f,"textbox",[(xpos(k)-.025)/w,(h-top+.015)/h,(aw+.05)/w,(top-.02)/h], ...
+                "String",headers{k},"EdgeColor","none","HorizontalAlignment","center", ...
+                "VerticalAlignment","bottom","FontSize",7,"Margin",0,"Interpreter","none");
         end
+        if k>3,yticks(ax(r,k),[]);end
+        if k==1,ylabel(ax(r,k),[rowNames{r};"z (mm)"],"FontSize",7);end
         if r==4&&k==1,xlabel(ax(r,k),"x (mm)","FontSize",7);end
     end
 end
 reqml.viz.applyFigureStyle(f,t);
 for a=ax(:)',a.LineWidth=.45;a.FontSize=6.5;end
-cb=colorbar(ax(4,1),"southoutside");cb.Units="inches";cb.Position=[left,.45,aw,.065];
-cb.Ticks=[-60 0];cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
-cb=colorbar(ax(4,2),"southoutside");cb.Units="inches";cb.Position=[left+aw+gx,.45,aw,.065];
+cb=colorbar(ax(4,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.38,aw-.08,.065];
+cb.Ticks=o.BmodeRangeDB;cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
+cb=colorbar(ax(4,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
 cb.Ticks=[-1 0 1];cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
-cb=colorbar(ax(4,7),"southoutside");cb.Units="inches";cb.Position=[left+3*(aw+gx),.45,3*aw+2*gx,.065];
+cb=colorbar(ax(4,7),"southoutside");cb.Units="inches";cb.Position=[xpos(4),.38,xpos(6)+aw-xpos(4),.065];
 cb.Ticks=linspace(o.SwsColorLimits(1),o.SwsColorLimits(2),5);cb.TickLabels=compose("%.1f",cb.Ticks);
 cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
 drawnow;for r=1:4,for k=1:7,ax(r,k).Position=pos{r,k};end,end
@@ -117,10 +146,10 @@ reqml.viz.exportFigure(f,fullfile(out,"experimental_maps_"+string(o.Frequency)+"
 if o.IncludeIndividual
     for r=1:4
         for k=1:7
-            fig=figure("Visible","off","Color","w","Units","inches","Position",[1 1 2.1 2.1*diff(zl)/diff(xl)+.4]);
+            fig=figure("Visible","off","Color","w","Units","inches","Position",[1 1 2.1 2.1*diff(pz{r,k})/diff(px{r,k})+.4]);
             cl=onCleanup(@()close(fig));
             a=axes(fig,"Position",[.19 .17 .77 .79]);
-            drawPanel(a,D{r,k},k,bounds{r},xl,zl,t,o.SwsColorLimits);
+            drawPanel(a,D{r,k},D{r,1},k,bounds{r},px{r,k},pz{r,k},t,o);
             xlabel(a,"x (mm)");ylabel(a,"z (mm)");
             reqml.viz.applyFigureStyle(fig,t);
             reqml.viz.exportFigure(fig,fullfile(out,ids(r)+"_"+names(k)), ...
@@ -129,22 +158,46 @@ if o.IncludeIndividual
         end
     end
 end
-F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"options",o);
+F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"options",o);
 disp(A);fprintf("Experimental maps: %s\n",out);
 end
-function drawPanel(ax,D,k,bounds,xl,zl,t,limits)
-im=imagesc(ax,D.x,D.z,D.v);im.AlphaData=double(isfinite(D.v));ax.Color=[.82 .82 .82];
-switch k
-    case 1,colormap(ax,gray(256));clim(ax,[-60 0]);hold(ax,"on");
-        c=[t.paper.material_background;t.paper.material_inclusion];
-        for j=1:2
-            b=bounds(j,:);rectangle(ax,"Position",[b(1) b(3) b(2)-b(1) b(4)-b(3)],"EdgeColor",c(j,:),"LineWidth",.9);
-        end
-    case 2,colormap(ax,reqml.viz.mapColormap("wavefield",256));clim(ax,[-1 1]);
-    otherwise,colormap(ax,reqml.viz.mapColormap("sws",256));clim(ax,limits);
+function drawPanel(ax,D,B,k,bounds,xl,zl,t,o)
+% Native B-mode is a truecolor background; foreground remains scalar so
+% its colorbar reports the original values. Alpha only affects rendering.
+% Both images retain their own regular physical coordinates, no resampling.
+assertRegular(D.x);assertRegular(D.z);
+ax.Color=[.82 .82 .82];
+if k==1
+    imagesc(ax,D.x,D.z,D.v);colormap(ax,gray(256));clim(ax,o.BmodeRangeDB);hold(ax,"on");
+    c=[t.paper.material_background;t.paper.material_inclusion];
+    for j=1:2
+        b=bounds(j,:);rectangle(ax,"Position",[b(1) b(3) b(2)-b(1) b(4)-b(3)],"EdgeColor",c(j,:),"LineWidth",.9);
+    end
+else
+    alpha=1;
+    if o.ShowBmodeOverlay
+        assertRegular(B.x);assertRegular(B.z);
+        g=min(max((B.v-o.BmodeRangeDB(1))/diff(o.BmodeRangeDB),0),1);
+        image(ax,B.x,B.z,repmat(g,1,1,3));hold(ax,"on");
+        alpha=o.SwsOverlayAlpha;if k==2,alpha=o.WavefieldOverlayAlpha;end
+    end
+    v=D.v;valid=isfinite(v);v(~valid)=0;
+    im=imagesc(ax,D.x,D.z,v);im.AlphaData=alpha*double(valid);im.AlphaDataMapping="none";
+    if k==2
+        colormap(ax,reqml.viz.mapColormap("wavefield",256));clim(ax,[-1 1]);
+    else
+        colormap(ax,reqml.viz.mapColormap("sws",256));clim(ax,o.SwsColorLimits);
+    end
 end
 axis(ax,"image");ax.YDir="reverse";xlim(ax,xl);ylim(ax,zl);
 pbaspect(ax,[diff(xl) diff(zl) 1]);box(ax,"on");grid(ax,"off");
 xticks(ax,ceil(xl(1)/10)*10:10:floor(xl(2)/10)*10);
 yticks(ax,ceil(zl(1)/10)*10:10:floor(zl(2)/10)*10);
+hold(ax,"off");
+end
+
+function assertRegular(x)
+d=diff(double(x(:)));assert(~isempty(d)&&all(d>0)&& ...
+    max(abs(d-median(d)))<=1e-6*max(abs(median(d)),eps), ...
+    "Nonuniform physical image axes; cannot render without resampling.");
 end
