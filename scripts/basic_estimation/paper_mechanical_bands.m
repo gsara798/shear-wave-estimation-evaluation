@@ -6,10 +6,10 @@ function B = paper_mechanical_bands(o)
 % DOI 10.1088/1361-6560/ae99a8 (experimental phantom section).
 % Six stress-relaxation samples per formulation, SLS-derived phase speeds.
 %
-% Default: rounded published ranges, constant over 300-600 Hz, for preview.
+% Default: rounded published ranges, constant over 300-600 Hz, adopted for this paper.
 % Exact source: supply a CSV of original frequency-specific min/max values
 % with columns gelatin_pct, frequency_hz, band_min_m_s, band_max_m_s.
-% RequireExact=true rejects the rounded preview for definitive statistics.
+% RequireExact=true is optional for analyses requiring original bounds.
 %
 % B = paper_mechanical_bands();
 % B = paper_mechanical_bands(ExactBandFile="original_mts_bands.csv", ...
@@ -35,10 +35,10 @@ if o.ExactBandFile == ""
     R = expected;
     R.band_min_m_s = repelem([1.8;2.8],numel(freq));
     R.band_max_m_s = repelem([2.0;3.2],numel(freq));
-    kind = "published_rounded_constant_preview";
+    kind = "published_rounded_constant";
     source = "REQ paper, DOI 10.1088/1361-6560/ae99a8";
     warning("paper:RoundedMechanicalBands", ...
-        "Using approximate published ranges, not original frequency-specific bounds. For preliminary figures only.");
+        "Using approximate published ranges, not original frequency-specific bounds. Report the rounded reference explicitly in figures and statistics.");
 else
     assert(isfile(o.ExactBandFile),"Missing original mechanical reference CSV: %s",o.ExactBandFile);
     R = readtable(o.ExactBandFile,TextType="string");
