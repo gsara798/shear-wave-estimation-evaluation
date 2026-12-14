@@ -10,6 +10,8 @@ arguments
     o.Mode (1,1) string {mustBeMember(o.Mode,["plan","run"])} = "plan"
     o.SelectedCases (1,:) string = "all"
     o.PlotMaps (1,1) logical = false
+    % Reuse a signature-matched ROI report and regenerate only curves.
+    o.ReplotOnly (1,1) logical = false
     o.QualityCases (1,:) string = ["inc_sact","bil_rswe"]
     o.Formats (1,:) string = ["png","pdf"]
 end
@@ -47,7 +49,7 @@ for k=find(ismember(ids,selected))
 end
 disp(inventory);
 ready=all(inventory.input_ready&inventory.estimate_ready&inventory.mask_requirement_met);
-qReady=all(inventory.quality_sidecar_ready(ismember(inventory.case_id,quality)));
+qReady=o.ReplotOnly||all(inventory.quality_sidecar_ready(ismember(inventory.case_id,quality)));
 S=struct("status","planned","Inventory",inventory,"Reports",table(), ...
     "all_estimates_ready",ready,"requested_quality_ready",qReady);
 if o.Mode=="plan",return;end
@@ -56,11 +58,19 @@ reports=table();
 for k=find(ismember(ids,selected))
     C=configs{k};
     fprintf("\n=== %s ===\n",ids(k));
-    basic_estimation_multi(C,"roi");
-    P=basic_estimation_multi(C,"roi_plot");
-    if o.PlotMaps,basic_estimation_multi(C,"visualize");end
+    if o.ReplotOnly
+        J=basic_estimation_jobs(C);J=J(ismember(J.estimator,C.estimators),:);
+        oldPath=path;guard=onCleanup(@()path(oldPath));
+        addpath(fullfile(C.code_root,"src"),"-begin");
+        P=basic_estimation_comparison_plots(J,C,fullfile(C.experiment_root,"analysis",C.estimation_run),false);
+        clear guard
+    else
+        basic_estimation_multi(C,"roi");
+        P=basic_estimation_multi(C,"roi_plot");
+        if o.PlotMaps,basic_estimation_multi(C,"visualize");end
+    end
     qualityDir="";
-    if ismember(ids(k),quality)
+    if ismember(ids(k),quality)&&~o.ReplotOnly
         Cq=C;Cq.estimators="adaptive_req";
         Q=basic_signal_quality_analysis(Cq);qualityDir=string(Q.output_directory);
     end
