@@ -1,4 +1,5 @@
-function S=basic_estimation_comparison_plots(J,C,root)
+function S=basic_estimation_comparison_plots(J,C,root,plotMaps)
+if nargin<4,plotMaps=true;end
 %BASIC_ESTIMATION_COMPARISON_PLOTS Plot a matching saved multi-estimator ROI report.
 % No model loading, estimator inference or mask scoring.
 signature=basic_estimation_roi_signature(J,C);
@@ -15,10 +16,10 @@ assert(source~=""&&isfile(source),"No ROI report matches current inputs, estimat
 T=readtable(source,"TextType","string");
 names=string(C.roi_names(:));if isempty(names),names="full_fov";end
 T=T(ismember(T.roi,names),:);
-methods=C.estimators;
-if C.apply_quality_mask&&any(methods=="adaptive_req")
-    methods=["adaptive_req","adaptive_req_masked",methods(methods~="adaptive_req")];
-end
+methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
+selected=C.estimators;
+if C.apply_quality_mask&&any(selected=="adaptive_req"),selected(end+1)="adaptive_req_masked";end
+methods=methods(ismember(methods,selected));
 assert(height(T)==height(unique(T(:,["frequency_hz","M","step_pixels","estimator","roi"])))&& ...
     height(T)==numel(names)*(height(J)+nnz(J.estimator=="adaptive_req")*double(C.apply_quality_mask)), ...
     "ROI report is incomplete or duplicated.");
@@ -59,17 +60,18 @@ for k=1:height(combos)
     % Preserve per-method ROI curves with standard inclusion/background colors.
     for method=methods
         X=R(R.estimator==method,:);base=fullfile(out,method);
-        metricPlot(X,"roi",names,roiColors(names),"mean_sws_m_s","sd_sws_m_s","SWS [m/s]", ...
+        metricPlot(X,"roi",names,roiColors(names,theme),"mean_sws_m_s","sd_sws_m_s","SWS [m/s]", ...
             swRange,theme,base+"_sws"+suffix,C.formats);
-        metricPlot(X,"roi",names,roiColors(names),"cv_pct","","Spatial CV [%]", ...
+        metricPlot(X,"roi",names,roiColors(names,theme),"cv_pct","","Spatial CV [%]", ...
             cvRange,theme,base+"_cv"+suffix,C.formats);
         if method=="adaptive_req_masked"
-            metricPlot(X,"roi",names,roiColors(names),"coverage_pct","","Retention [%]",[0 100], ...
+            metricPlot(X,"roi",names,roiColors(names,theme),"coverage_pct","","Retention [%]",[0 100], ...
                 theme,base+"_retention"+suffix,C.formats);
         end
     end
 end
 % Independent physical ROI maps (and B-mode overlays when aligned).
+if plotMaps
 C.draw_rois=true;
 for k=1:height(J)
     j=J(k,:);Q=basic_estimation_view(j,C);
@@ -77,22 +79,23 @@ for k=1:height(J)
         "M"+string(j.M),"step"+string(j.step_pixels));
     basic_estimation_render(Q,j,C);
 end
+end
 S=struct("source_csv",source,"output_directory",out,"n_rows",height(T));
 fprintf("ROI plots: %s\n",out);
 end
 function c=methodColors(names,theme)
 % Use the shared paper palette rather than hard-coded approximations.
 known=["adaptive_req","adaptive_req_masked","req_directional","req_diffuse","aia"];
-palette=[theme.rgb.green.main;theme.rgb.teal.main;theme.rgb.orange.main; ...
-    theme.rgb.yellow.main;theme.rgb.blue.main];
+palette=[theme.paper.adaptive;theme.paper.adaptive_masked;theme.paper.directional; ...
+    theme.paper.diffuse;theme.paper.aia];
 [tf,ix]=ismember(names,known);assert(all(tf));c=palette(ix,:);
 end
-function c=roiColors(names)
+function c=roiColors(names,theme)
 c=lines(numel(names));
 for k=1:numel(names)
     name=lower(names(k));
-    if contains(name,"inclusion")||contains(name,"hard"),c(k,:)=[.20 .40 .82];end
-    if contains(name,"background")||contains(name,"soft"),c(k,:)=[.86 .25 .25];end
+    if contains(name,"inclusion")||contains(name,"hard"),c(k,:)=theme.paper.material_inclusion;end
+    if contains(name,"background")||contains(name,"soft"),c(k,:)=theme.paper.material_background;end
 end
 end
 function metricPlot(T,key,names,colors,yName,sdName,yLabel,yRange,theme,base,formats)
@@ -102,8 +105,16 @@ ax=axes(fig);hold(ax,"on");
 for k=1:numel(names)
     R=sortrows(T(T.(key)==names(k),:),"frequency_hz");
     y=R.(yName);c=colors(k,:);
-    plot(ax,R.frequency_hz,y,"-o","Color",c,"MarkerFaceColor",c,"LineWidth",1.5, ...
-        "MarkerSize",5,"DisplayName",replace(names(k),"_"," "));
+    style="-";marker="o";label=replace(names(k),"_"," ");
+    if key=="estimator"
+        keys=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
+        labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive + QM"];
+        label=labels(keys==names(k));
+        if names(k)=="adaptive_req_masked",style="--";marker="s";end
+    end
+    plot(ax,R.frequency_hz,y,"LineStyle",style,"Marker",marker, ...
+        "Color",c,"MarkerFaceColor",c,"LineWidth",1.5, ...
+        "MarkerSize",5,"DisplayName",label);
     if sdName~=""
         sd=R.(sdName);ok=isfinite(y)&isfinite(sd);
         errorbar(ax,R.frequency_hz(ok),y(ok),sd(ok),"LineStyle","none","Color",c, ...
@@ -111,7 +122,7 @@ for k=1:numel(names)
     end
 end
 xlabel(ax,"Frequency [Hz]");ylabel(ax,yLabel);xticks(ax,unique(T.frequency_hz));ylim(ax,yRange);
-legend(ax,"Location","best","Interpreter","none");box(ax,"on");
+legend(ax,"Location","best","Interpreter","none","Box","off");box(ax,"on");
 reqml.viz.applyFigureStyle(fig,theme);
 formats=unique(lower(string(formats)),"stable");other=formats(formats~="fig");
 if ~isempty(other),reqml.viz.exportFigure(fig,base,Formats=other,ResolutionDPI=300,PdfContentType="vector");end
