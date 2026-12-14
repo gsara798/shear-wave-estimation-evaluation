@@ -147,6 +147,7 @@ for k=1:4
         "MarkerFaceColor",cc,"LineWidth",1.3,"MarkerSize",4);
 end
 axesStyle(ax,[0 100]);ylabel(ax,"Retained centers (%)");
+yticks(ax,0:25:100);ytickformat(ax,"%.0f");
 legend(ax,hh,["Inclusion directional-like","Inclusion diffuse-like","Bilayer directional-like","Bilayer diffuse-like"], ...
     "Location","best","Box","off","FontSize",7);
 finish(f,theme,o,fullfile(out,"retention_full_fov"));
@@ -204,6 +205,8 @@ end
 function axesStyle(ax,lim)
 xlabel(ax,"Frequency (Hz)");ylabel(ax,"SWS (m/s)");
 xlim(ax,[280 620]);xticks(ax,300:100:600);ylim(ax,lim);box(ax,"on");grid(ax,"off");
+% One decimal for every SWS tick (including integer values).
+xtickformat(ax,"%.0f");ytickformat(ax,"%.1f");
 end
 function finish(f,t,o,stem)
 reqml.viz.applyFigureStyle(f,t);
