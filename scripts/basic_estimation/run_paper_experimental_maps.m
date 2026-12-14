@@ -1,0 +1,136 @@
+function F=run_paper_experimental_maps(o)
+%RUN_PAPER_EXPERIMENTAL_MAPS Four unfiltered phantom acquisitions, saved maps only.
+% B-mode and harmonic displacement use their native physical axes. No inference,
+% interpolation, filtering or change to the frozen mask. ROI outlines on B-mode only.
+arguments
+    o.DataRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","acquisitions")
+    o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
+    o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
+    o.Frequency (1,1) double {mustBeMember(o.Frequency,[300 400 500 600])} = 500
+    o.SwsColorLimits (1,2) double = [1.5 3.5]
+    o.Formats (1,:) string = ["png","pdf"]
+    o.IncludeIndividual (1,1) logical = true
+end
+assert(all(isfinite(o.SwsColorLimits))&&diff(o.SwsColorLimits)>0);
+assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
+old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
+addpath(fullfile(o.CodeRoot,"src"),"-begin");
+C=basic_estimation_settings("all");
+C.processed_run="not_filtered";C.estimation_run="not_filtered";
+C.frequencies=o.Frequency;C.M_values=2;C.step_pixels=2;C.apply_quality_mask=true;
+C.estimators=["req_directional","req_diffuse","aia","adaptive_req"];
+ids=["bil_sact","bil_rswe","inc_sact","inc_rswe"];
+dates=["2026-02-27","2026-02-27","2026-02-19","2026-02-19"];
+folders=["2026Feb27_dl_sp","2026Feb27_dl_rswe","2026Feb19_inc_sp","2026Feb19_inc_rswe"];
+bounds={[11 27 13 15;11 27 24 26],[10 28 11 13;10 28 23 25], ...
+    [26 31 10 15;16 21 21 26],[26 31 10 15;16 21 21 26]};
+names=["bmode","wavefield","req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
+headers={"B-mode","Wavefield","REQ Dir.","REQ Diff.","AIA","Adaptive REQ",["Adaptive";"+ QM"]};
+rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
+    ["Inclusion";"Directional-like"],["Inclusion";"Diffuse-like"]};
+t=reqml.viz.figureTheme(FontSizePt=7,ResolutionDPI=300);
+D=cell(4,7);A=table();xl=[Inf -Inf];zl=xl;
+for r=1:4
+    C.experiment_root=fullfile(o.DataRoot,dates(r),folders(r));
+    J=basic_estimation_jobs(C);J=J(ismember(J.estimator,C.estimators),:);
+    assert(height(J)==4);
+    sample=J.sample_file(1);S=reqml.io.load_wavefield_sample(sample);
+    assert(S.frequency_hz==o.Frequency);
+    u=real(double(S.wavefield_zx));scale=max(abs(u),[],"all");
+    assert(isfinite(scale)&&scale>0,"Cannot normalize zero wavefield.");
+    wx=S.axes.x_m(:)'*1000;wz=S.axes.z_m(:)*1000;
+    D{r,2}=struct("x",wx,"z",wz,"v",u/scale);
+    [b,x,z]=basic_estimation_load_bmode(sample);
+    D{r,1}=struct("x",x,"z",z,"v",20*log10(max(b/max(b(:)),1e-3)));
+    xl=[min(xl(1),min(wx)),max(xl(2),max(wx))];
+    zl=[min(zl(1),min(wz)),max(zl(2),max(wz))];
+    ref=[];
+    for k=1:4
+        j=J(J.estimator==C.estimators(k),:);assert(height(j)==1);
+        Q=basic_estimation_view(j,C);
+        if isempty(ref),ref=Q;else
+            assert(isequaln(Q.x_mm,ref.x_mm)&&isequaln(Q.z_mm,ref.z_mm), ...
+                "Estimator patch grids differ; no silent interpolation.");
+        end
+        v=double(Q.original_sws_map);v(~Q.original_valid_mask)=NaN;
+        D{r,k+2}=struct("x",Q.x_mm,"z",Q.z_mm,"v",v);
+        xl=[min(xl(1),min(Q.x_mm)),max(xl(2),max(Q.x_mm))];
+        zl=[min(zl(1),min(Q.z_mm)),max(zl(2),max(Q.z_mm))];
+        if k==4
+            assert(Q.has_quality_mask);
+            D{r,7}=struct("x",Q.x_mm,"z",Q.z_mm,"v",double(Q.masked_sws_map));
+        end
+    end
+    A=[A;table(ids(r),sample,o.Frequency,scale,100*nnz(Q.retained_mask)/numel(Q.retained_mask), ...
+        'VariableNames',["case_id","sample_file","frequency_hz","real_wavefield_normalizer","coverage_pct"])]; %#ok<AGROW>
+end
+out=fullfile(o.OutputRoot,"maps_"+string(o.Frequency)+"Hz_"+string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
+mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
+% Union of available wavefield / patch-center extents, same mm scale in all rows.
+% B-mode is shown on that extent, not stretched to the estimation grid.
+left=.92;right=.12;bottom=.86;top=.38;gx=.045;gy=.12;w=t.figure.double_column_width_in;
+aw=(w-left-right-6*gx)/7;ah=aw*diff(zl)/diff(xl);
+h=bottom+4*ah+3*gy+top;
+f=figure("Visible","off","Color","w","Units","inches","Position",[1 1 w h]);
+clean=onCleanup(@()close(f)); %#ok<NASGU>
+ax=gobjects(4,7);pos=cell(4,7);
+for r=1:4
+    for k=1:7
+        pos{r,k}=[left+(k-1)*(aw+gx),bottom+(4-r)*(ah+gy),aw,ah];
+        ax(r,k)=axes(f,"Units","inches","Position",pos{r,k},"PositionConstraint","innerposition");
+        drawPanel(ax(r,k),D{r,k},k,bounds{r},xl,zl,t,o.SwsColorLimits);
+        if r==1,title(ax(r,k),headers{k},"FontSize",7,"FontWeight","normal");end
+        if r<4,xticks(ax(r,k),[]);end
+        if k>1,yticks(ax(r,k),[]);else
+            ylabel(ax(r,k),[rowNames{r};"z (mm)"],"FontSize",7);
+        end
+        if r==4&&k==1,xlabel(ax(r,k),"x (mm)","FontSize",7);end
+    end
+end
+reqml.viz.applyFigureStyle(f,t);
+for a=ax(:)',a.LineWidth=.45;a.FontSize=6.5;end
+cb=colorbar(ax(4,1),"southoutside");cb.Units="inches";cb.Position=[left,.45,aw,.065];
+cb.Ticks=[-60 0];cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
+cb=colorbar(ax(4,2),"southoutside");cb.Units="inches";cb.Position=[left+aw+gx,.45,aw,.065];
+cb.Ticks=[-1 0 1];cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
+cb=colorbar(ax(4,7),"southoutside");cb.Units="inches";cb.Position=[left+3*(aw+gx),.45,3*aw+2*gx,.065];
+cb.Ticks=linspace(o.SwsColorLimits(1),o.SwsColorLimits(2),5);cb.TickLabels=compose("%.1f",cb.Ticks);
+cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
+drawnow;for r=1:4,for k=1:7,ax(r,k).Position=pos{r,k};end,end
+drawnow;
+reqml.viz.exportFigure(f,fullfile(out,"experimental_maps_"+string(o.Frequency)+"Hz"), ...
+    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+if o.IncludeIndividual
+    for r=1:4
+        for k=1:7
+            fig=figure("Visible","off","Color","w","Units","inches","Position",[1 1 2.1 2.1*diff(zl)/diff(xl)+.4]);
+            cl=onCleanup(@()close(fig));
+            a=axes(fig,"Position",[.19 .17 .77 .79]);
+            drawPanel(a,D{r,k},k,bounds{r},xl,zl,t,o.SwsColorLimits);
+            xlabel(a,"x (mm)");ylabel(a,"z (mm)");
+            reqml.viz.applyFigureStyle(fig,t);
+            reqml.viz.exportFigure(fig,fullfile(out,ids(r)+"_"+names(k)), ...
+                Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+            clear cl
+        end
+    end
+end
+F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"options",o);
+disp(A);fprintf("Experimental maps: %s\n",out);
+end
+function drawPanel(ax,D,k,bounds,xl,zl,t,limits)
+im=imagesc(ax,D.x,D.z,D.v);im.AlphaData=double(isfinite(D.v));ax.Color=[.82 .82 .82];
+switch k
+    case 1,colormap(ax,gray(256));clim(ax,[-60 0]);hold(ax,"on");
+        c=[t.paper.material_background;t.paper.material_inclusion];
+        for j=1:2
+            b=bounds(j,:);rectangle(ax,"Position",[b(1) b(3) b(2)-b(1) b(4)-b(3)],"EdgeColor",c(j,:),"LineWidth",.9);
+        end
+    case 2,colormap(ax,reqml.viz.mapColormap("wavefield",256));clim(ax,[-1 1]);
+    otherwise,colormap(ax,reqml.viz.mapColormap("sws",256));clim(ax,limits);
+end
+axis(ax,"image");ax.YDir="reverse";xlim(ax,xl);ylim(ax,zl);
+pbaspect(ax,[diff(xl) diff(zl) 1]);box(ax,"on");grid(ax,"off");
+xticks(ax,ceil(xl(1)/10)*10:10:floor(xl(2)/10)*10);
+yticks(ax,ceil(zl(1)/10)*10:10:floor(zl(2)/10)*10);
+end
