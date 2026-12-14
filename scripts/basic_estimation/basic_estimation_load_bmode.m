@@ -6,6 +6,22 @@ function [b,x,z,format]=basic_estimation_load_bmode(sampleFile)
 % wavefield axes retain original physical coordinates after Loupas/resampling.
 % Never load the large IQ movie, infer a grid from the SWS image, or stretch B-mode.
 S=load(sampleFile,"wavefield_sample");w=S.wavefield_sample;
+% Derived spatial crops keep the original raw acquisition metadata intact.
+% Read the original native B-mode, then apply the recorded crop/translation.
+if isfield(w.provenance,"spatial_crop")
+    p=w.provenance.spatial_crop;
+    assert(string(p.version)=="dact_spatial_crop_v1","Unknown crop contract.");
+    parent=string(p.parent_sample.path);
+    assert(parent~=string(sampleFile)&&isequaln(p.parent_sample,basic_estimation_file_id(parent)), ...
+        "Original wavefield identity changed.");
+    [b,x,z,format]=basic_estimation_load_bmode(parent);
+    x=x+p.shift_mm(1);z=z+p.shift_mm(2);
+    e=p.display_extent_mm;tol=1e-7;
+    ix=x>=e(1)-tol&x<=e(2)+tol;iz=z>=e(3)-tol&z<=e(4)+tol;
+    b=b(iz,ix);x=x(ix);z=z(iz);
+    assert(numel(x)>1&&numel(z)>1&&max(b(:))>0,"Empty derived B-mode.");
+    return
+end
 a=w.acquisition;
 assert(isfield(a,"bmode_available")&&a.bmode_available&& ...
     isfield(a,"bmode_variable")&&strlength(string(a.bmode_variable))>0, ...
