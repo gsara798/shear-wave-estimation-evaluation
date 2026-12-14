@@ -48,10 +48,24 @@ for r=1:4
     for k=1:4
         j=J(J.estimator==C.estimators(k),:);assert(height(j)==1);
         Q=basic_estimation_view(j,C);
-        if isempty(ref),ref=Q;else
-            assert(isequaln(Q.x_mm,ref.x_mm)&&isequaln(Q.z_mm,ref.z_mm), ...
-                "Estimator patch grids differ; no silent interpolation.");
+        % Match the physical-coordinate contract used by the ROI analysis.
+        % Row/column orientation and roundoff below 1e-9 mm are immaterial.
+        % Do not interpolate, reorder centers, or accept different grid sizes.
+        qx=double(Q.x_mm(:));qz=double(Q.z_mm(:));
+        if isempty(ref)
+            ref=Q;
+        else
+            rx=double(ref.x_mm(:));rz=double(ref.z_mm(:));
+            assert(numel(qx)==numel(rx)&&numel(qz)==numel(rz), ...
+                "Patch grid size differs: %s, %g Hz, %s vs %s (x: %d/%d; z: %d/%d).", ...
+                ids(r),o.Frequency,j.estimator,ref.estimator,numel(qx),numel(rx),numel(qz),numel(rz));
+            dx=max(abs(qx-rx));dz=max(abs(qz-rz));
+            assert(dx<1e-9&&dz<1e-9, ...
+                "Physical patch centers differ: %s, %g Hz, %s vs %s (max dx=%.12g mm, dz=%.12g mm). No interpolation.", ...
+                ids(r),o.Frequency,j.estimator,ref.estimator,dx,dz);
         end
+        assert(isequal(size(Q.original_sws_map),[numel(qz),numel(qx)]), ...
+            "Map dimensions do not match physical axes: %s, %s.",ids(r),j.estimator);
         v=double(Q.original_sws_map);v(~Q.original_valid_mask)=NaN;
         D{r,k+2}=struct("x",Q.x_mm,"z",Q.z_mm,"v",v);
         xl=[min(xl(1),min(Q.x_mm)),max(xl(2),max(Q.x_mm))];
