@@ -6,16 +6,17 @@ arguments
     o.DataRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","acquisitions")
     o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
-    o.Frequency (1,1) double {mustBeMember(o.Frequency,[300 400 500 600])} = 500
-    o.SwsColorLimits (1,2) double = [1.5 3.5]
+    o.Frequency (1,1) double {mustBeMember(o.Frequency,[300 400 500 600])} = 400
+    o.SwsColorLimits (1,2) double = [1 4]
     o.Formats (1,:) string = ["png","pdf"]
     o.IncludeIndividual (1,1) logical = true
     o.ShowBmodeOverlay (1,1) logical = true
     o.BmodeRangeDB (1,2) double = [-60 0]
     o.SwsOverlayAlpha (1,1) double {mustBeGreaterThanOrEqual(o.SwsOverlayAlpha,0),mustBeLessThanOrEqual(o.SwsOverlayAlpha,1)} = .82
     o.WavefieldOverlayAlpha (1,1) double {mustBeGreaterThanOrEqual(o.WavefieldOverlayAlpha,0),mustBeLessThanOrEqual(o.WavefieldOverlayAlpha,1)} = .55
-    % Default: each panel preserves its native physical extent and aspect.
-    % False: all panels within a row use that acquisition's B-mode extent.
+    % True: union of native B-mode, wavefield and map extents per geometry.
+    % False: union of the two B-mode extents per geometry.
+    % Neither option forces bilayer and inclusion to share a depth.
     o.UseMapExtentForOverlay (1,1) logical = true
 end
 assert(all(isfinite(o.SwsColorLimits))&&diff(o.SwsColorLimits)>0);
@@ -88,19 +89,31 @@ for r=1:4
 end
 out=fullfile(o.OutputRoot,"maps_"+string(o.Frequency)+"Hz_"+string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
 mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
-% Native limits per panel. Keep the bilayer and inclusion depths independent.
-% SWS maps within a row share the previously validated patch-center grid.
-% Each panel has equal physical x/z aspect; the column width is fixed for layout.
+% Common physical display limits within each geometry, including both
+% excitation configurations. The underlying images retain their native grids.
+% Preserve separate bilayer and inclusion depths and physical aspect ratios.
 px=cell(4,7);pz=cell(4,7);E=table();
 left=.90;right=.12;bottom=.84;top=.38;gy=.28;w=t.figure.double_column_width_in;
-gx=[.20 .20 .055 .055 .055 .055];aw=(w-left-right-sum(gx))/7;
+gx=.085*ones(1,6);aw=(w-left-right-sum(gx))/7;
 xpos=left+[0 cumsum(aw+gx)];
-ah=zeros(4,7);
+ah=zeros(4,7);geometryLimits=zeros(2,4);
+for g=1:2
+    rows=2*g-1:2*g;
+    columns=1:7;if ~o.UseMapExtentForOverlay,columns=1;end
+    limits=[Inf -Inf Inf -Inf];
+    for r=rows
+        for k=columns
+            V=D{r,k};
+            limits=[min(limits(1),min(V.x)),max(limits(2),max(V.x)), ...
+                min(limits(3),min(V.z)),max(limits(4),max(V.z))];
+        end
+    end
+    geometryLimits(g,:)=limits;
+end
 for r=1:4
+    g=ceil(r/2);
     for k=1:7
-        V=D{r,k};
-        if ~o.UseMapExtentForOverlay,V=D{r,1};end
-        px{r,k}=[min(V.x) max(V.x)];pz{r,k}=[min(V.z) max(V.z)];
+        px{r,k}=geometryLimits(g,1:2);pz{r,k}=geometryLimits(g,3:4);
         assert(diff(px{r,k})>0&&diff(pz{r,k})>0);
         ah(r,k)=aw*diff(pz{r,k})/diff(px{r,k});
         E=[E;table(ids(r),names(k),px{r,k}(1),px{r,k}(2),pz{r,k}(1),pz{r,k}(2), ...
@@ -125,19 +138,26 @@ for r=1:4
                 "String",headers{k},"EdgeColor","none","HorizontalAlignment","center", ...
                 "VerticalAlignment","bottom","FontSize",7,"Margin",0,"Interpreter","none");
         end
-        if k>3,yticks(ax(r,k),[]);end
+        if k>1,yticks(ax(r,k),[]);end
+        if mod(r,2)==1,xticks(ax(r,k),[]);end
         if k==1,ylabel(ax(r,k),[rowNames{r};"z (mm)"],"FontSize",7);end
-        if r==4&&k==1,xlabel(ax(r,k),"x (mm)","FontSize",7);end
+        if mod(r,2)==0&&k==1,xlabel(ax(r,k),"x (mm)","FontSize",7);end
     end
 end
 reqml.viz.applyFigureStyle(f,t);
 for a=ax(:)',a.LineWidth=.45;a.FontSize=6.5;end
 cb=colorbar(ax(4,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.38,aw-.08,.065];
-cb.Ticks=o.BmodeRangeDB;cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
+cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
 cb=colorbar(ax(4,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
-cb.Ticks=[-1 0 1];cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
+cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
 cb=colorbar(ax(4,7),"southoutside");cb.Units="inches";cb.Position=[xpos(4),.38,xpos(6)+aw-xpos(4),.065];
-cb.Ticks=linspace(o.SwsColorLimits(1),o.SwsColorLimits(2),5);cb.TickLabels=compose("%.1f",cb.Ticks);
+% Use exact decimal tick locations rather than rounded labels for 1.75, 3.25, etc.
+ticks=ceil(2*o.SwsColorLimits(1))/2:.5:floor(2*o.SwsColorLimits(2))/2;
+if numel(ticks)<2
+    ticks=ceil(10*o.SwsColorLimits(1))/10:.1:floor(10*o.SwsColorLimits(2))/10;
+end
+if numel(ticks)>9,ticks=ticks(1:2:end);end
+cb.Ticks=ticks;cb.TickLabels=compose("%.1f",ticks);
 cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
 drawnow;for r=1:4,for k=1:7,ax(r,k).Position=pos{r,k};end,end
 drawnow;
@@ -158,7 +178,7 @@ if o.IncludeIndividual
         end
     end
 end
-F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"options",o);
+F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"GeometryLimitsMm",geometryLimits,"options",o);
 disp(A);fprintf("Experimental maps: %s\n",out);
 end
 function drawPanel(ax,D,B,k,bounds,xl,zl,t,o)
@@ -193,6 +213,7 @@ axis(ax,"image");ax.YDir="reverse";xlim(ax,xl);ylim(ax,zl);
 pbaspect(ax,[diff(xl) diff(zl) 1]);box(ax,"on");grid(ax,"off");
 xticks(ax,ceil(xl(1)/10)*10:10:floor(xl(2)/10)*10);
 yticks(ax,ceil(zl(1)/10)*10:10:floor(zl(2)/10)*10);
+xtickformat(ax,"%.0f");ytickformat(ax,"%.0f");
 hold(ax,"off");
 end
 
