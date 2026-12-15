@@ -2,6 +2,9 @@ function F=run_paper_experimental_maps(o)
 %RUN_PAPER_EXPERIMENTAL_MAPS Four unfiltered phantom acquisitions, saved maps only.
 % B-mode and harmonic displacement use their native physical axes. No inference,
 % interpolation, filtering or change to the frozen mask. ROI outlines on B-mode only.
+% Default exports full, directional-like-only and diffuse-like-only layouts.
+% All layouts use the same physical lateral limits, independent geometry depths
+% and identical color scales. The shared x axis is labeled only on the last row.
 arguments
     o.DataRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","acquisitions")
     o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
@@ -10,6 +13,10 @@ arguments
     o.SwsColorLimits (1,2) double = [1 4]
     o.Formats (1,:) string = ["png","pdf"]
     o.IncludeIndividual (1,1) logical = true
+    o.PanelMode (1,1) string {mustBeMember(o.PanelMode,["all","full","directional","diffuse"])} = "all"
+    % Physical gaps in inches; no changes to native image coordinates.
+    o.HorizontalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .045
+    o.VerticalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .065
     o.ShowBmodeOverlay (1,1) logical = true
     o.BmodeRangeDB (1,2) double = [-60 0]
     o.SwsOverlayAlpha (1,1) double {mustBeGreaterThanOrEqual(o.SwsOverlayAlpha,0),mustBeLessThanOrEqual(o.SwsOverlayAlpha,1)} = .82
@@ -92,8 +99,9 @@ mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
 % excitation configurations. The underlying images retain their native grids.
 % Preserve separate bilayer and inclusion depths and physical aspect ratios.
 px=cell(4,7);pz=cell(4,7);E=table();
-left=.90;right=.12;bottom=.84;top=.38;gy=.28;w=t.figure.double_column_width_in;
-gx=.085*ones(1,6);aw=(w-left-right-sum(gx))/7;
+left=.90;right=.12;bottom=.78;top=.38;gy=o.VerticalGapIn;w=t.figure.double_column_width_in;
+gx=o.HorizontalGapIn*ones(1,6);aw=(w-left-right-sum(gx))/7;
+assert(aw>0,"Horizontal gap leaves no space for panels.");
 xpos=left+[0 cumsum(aw+gx)];
 ah=zeros(4,7);geometryLimits=zeros(2,4);
 for g=1:2
@@ -124,50 +132,29 @@ for r=1:4
     end
 end
 writetable(E,fullfile(out,"panel_extents_mm.csv"));
-rowH=max(ah,[],2);
-h=bottom+sum(rowH)+3*gy+top;
-f=figure("Visible","off","Color","w","Units","inches","Position",[1 1 w h]);
-clean=onCleanup(@()close(f)); %#ok<NASGU>
-ax=gobjects(4,7);pos=cell(4,7);
-for r=1:4
-    for k=1:7
-        rowBottom=bottom+sum(rowH(r+1:end))+(4-r)*gy;
-        pos{r,k}=[xpos(k),rowBottom+(rowH(r)-ah(r,k))/2,aw,ah(r,k)];
-        ax(r,k)=axes(f,"Units","inches","Position",pos{r,k},"PositionConstraint","innerposition");
-        drawPanel(ax(r,k),D{r,k},D{r,1},k,bounds{r},px{r,k},pz{r,k},t,o);
-        if r==1
-            % Align column headings independently of the individual map heights.
-            annotation(f,"textbox",[(xpos(k)-.025)/w,(h-top+.015)/h,(aw+.05)/w,(top-.02)/h], ...
-                "String",headers{k},"EdgeColor","none","HorizontalAlignment","center", ...
-                "VerticalAlignment","bottom","FontSize",7,"Margin",0,"Interpreter","none");
-        end
-        if k>1,yticks(ax(r,k),[]);end
-        if mod(r,2)==1,xticks(ax(r,k),[]);end
-        if k==1,ylabel(ax(r,k),[rowNames{r};"z (mm)"],"FontSize",7);end
-        if mod(r,2)==0&&k==1,xlabel(ax(r,k),"x (mm)","FontSize",7);end
+% Reuse the same physical extents for every export, including the compact
+% variants. Only row selection and resulting canvas height change.
+modes=["full","directional","diffuse"];
+if o.PanelMode~="all",modes=o.PanelMode;end
+base="experimental_maps_"+string(o.Frequency)+"Hz";
+figures=table();
+for mode=modes
+    switch mode
+        case "full",rows=1:4;stem=base;
+        case "directional",rows=[1 3];stem=base+"_directional";
+        case "diffuse",rows=[2 4];stem=base+"_diffuse_like";
     end
+    exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o, ...
+        xpos,aw,left,right,bottom,top,gy,w,fullfile(out,stem));
+    figures=[figures;table(mode,stem,strjoin(ids(rows),","), ...
+        'VariableNames',["panel_mode","file_stem","case_ids"])]; %#ok<AGROW>
 end
-reqml.viz.applyFigureStyle(f,t);
-for a=ax(:)',a.LineWidth=.45;a.FontSize=6.5;end
-cb=colorbar(ax(4,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.38,aw-.08,.065];
-cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
-cb=colorbar(ax(4,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
-cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
-cb=colorbar(ax(4,7),"southoutside");cb.Units="inches";cb.Position=[xpos(4),.38,xpos(6)+aw-xpos(4),.065];
-% Use exact decimal tick locations rather than rounded labels for 1.75, 3.25, etc.
-ticks=ceil(2*o.SwsColorLimits(1))/2:.5:floor(2*o.SwsColorLimits(2))/2;
-if numel(ticks)<2
-    ticks=ceil(10*o.SwsColorLimits(1))/10:.1:floor(10*o.SwsColorLimits(2))/10;
-end
-if numel(ticks)>9,ticks=ticks(1:2:end);end
-cb.Ticks=ticks;cb.TickLabels=compose("%.1f",ticks);
-cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
-drawnow;for r=1:4,for k=1:7,ax(r,k).Position=pos{r,k};end,end
-drawnow;
-reqml.viz.exportFigure(f,fullfile(out,"experimental_maps_"+string(o.Frequency)+"Hz"), ...
-    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+writetable(figures,fullfile(out,"figure_variants.csv"));
 if o.IncludeIndividual
-    for r=1:4
+    individualRows=1:4;
+    if o.PanelMode=="directional",individualRows=[1 3];end
+    if o.PanelMode=="diffuse",individualRows=[2 4];end
+    for r=individualRows
         for k=1:7
             fig=figure("Visible","off","Color","w","Units","inches","Position",[1 1 2.1 2.1*diff(pz{r,k})/diff(px{r,k})+.4]);
             cl=onCleanup(@()close(fig));
@@ -181,9 +168,57 @@ if o.IncludeIndividual
         end
     end
 end
-F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"GeometryLimitsMm",geometryLimits,"options",o);
-disp(A);fprintf("Experimental maps: %s\n",out);
+F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"GeometryLimitsMm",geometryLimits,"Figures",figures,"options",o);
+disp(A);disp(figures);fprintf("Experimental maps: %s\n",out);
 end
+function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,left,right,bottom,top,gy,w,stem)
+% Each selected row retains exactly the physical scale used in the full figure.
+% Left/right margins are encoded in xpos and aw.
+n=numel(rows);rowH=max(ah(rows,:),[],2);
+h=bottom+sum(rowH)+(n-1)*gy+top;
+f=figure("Visible","off","Color","w","Units","inches","Position",[1 1 w h]);
+clean=onCleanup(@()close(f)); %#ok<NASGU>
+ax=gobjects(n,7);pos=cell(n,7);
+for i=1:n
+    r=rows(i);
+    for k=1:7
+        rowBottom=bottom+sum(rowH(i+1:end))+(n-i)*gy;
+        pos{i,k}=[xpos(k),rowBottom+(rowH(i)-ah(r,k))/2,aw,ah(r,k)];
+        ax(i,k)=axes(f,"Units","inches","Position",pos{i,k},"PositionConstraint","innerposition");
+        drawPanel(ax(i,k),D{r,k},D{r,1},k,bounds{r},px{r,k},pz{r,k},t,o);
+        if i==1
+            % Align column headings independently of the individual map heights.
+            annotation(f,"textbox",[(xpos(k)-.025)/w,(h-top+.015)/h,(aw+.05)/w,(top-.02)/h], ...
+                "String",headers{k},"EdgeColor","none","HorizontalAlignment","center", ...
+                "VerticalAlignment","bottom","FontSize",7,"Margin",0,"Interpreter","none");
+        end
+        if k>1,yticks(ax(i,k),[]);end
+        if i<n,xticklabels(ax(i,k),[]);end
+        if k==1,ylabel(ax(i,k),[rowNames{r};"z (mm)"],"FontSize",7);end
+        if i==n&&k==1,xlabel(ax(i,k),"x (mm)","FontSize",7);end
+    end
+end
+reqml.viz.applyFigureStyle(f,t);
+for a=ax(:)',a.LineWidth=.45;a.FontSize=6.5;end
+cb=colorbar(ax(n,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.38,aw-.08,.065];
+cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
+cb=colorbar(ax(n,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
+cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
+cb=colorbar(ax(n,7),"southoutside");cb.Units="inches";cb.Position=[xpos(4),.38,xpos(6)+aw-xpos(4),.065];
+% Use exact decimal tick locations rather than rounded labels for 1.75, 3.25, etc.
+ticks=ceil(2*o.SwsColorLimits(1))/2:.5:floor(2*o.SwsColorLimits(2))/2;
+if numel(ticks)<2
+    ticks=ceil(10*o.SwsColorLimits(1))/10:.1:floor(10*o.SwsColorLimits(2))/10;
+end
+if numel(ticks)>9,ticks=ticks(1:2:end);end
+cb.Ticks=ticks;cb.TickLabels=compose("%.1f",ticks);
+cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
+drawnow;for i=1:n,for k=1:7,ax(i,k).Position=pos{i,k};end,end
+drawnow;
+reqml.viz.exportFigure(f,stem, ...
+    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+end
+
 function drawPanel(ax,D,B,k,bounds,xl,zl,t,o)
 % Native B-mode is a truecolor background; foreground remains scalar so
 % its colorbar reports the original values. Alpha only affects rendering.
