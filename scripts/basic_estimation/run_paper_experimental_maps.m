@@ -28,11 +28,10 @@ C=basic_estimation_settings("all");
 C.processed_run="not_filtered";C.estimation_run="not_filtered";
 C.frequencies=o.Frequency;C.M_values=2;C.step_pixels=2;C.apply_quality_mask=true;
 C.estimators=["req_directional","req_diffuse","aia","adaptive_req"];
-ids=["bil_sact","bil_rswe","inc_sact","inc_rswe"];
-dates=["2026-02-27","2026-02-27","2026-02-19","2026-02-19"];
-folders=["2026Feb27_dl_sp","2026Feb27_dl_rswe","2026Feb19_inc_sp","2026Feb19_inc_rswe"];
-bounds={[11 27 13 15;11 27 24 26],[10 28 11 13;10 28 23 25], ...
-    [26 31 10 15;16 21 21 26],[26 31 10 15;16 21 21 26]};
+cases=paper_experimental_cases();
+cases=cases([3 4 1 2],:); % bilayer rows first
+ids=cases.case_id';dates=cases.date_folder';folders=cases.experiment_folder';
+bounds=cases.roi_bounds_mm;
 names=["bmode","wavefield","req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
 headers={"B-mode","Wavefield","REQ Dir.","REQ Diff.","AIA","Adaptive REQ",["Adaptive";"+ QM"]};
 rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
@@ -110,6 +109,10 @@ for g=1:2
     end
     geometryLimits(g,:)=limits;
 end
+% Common lateral limits and physical scale across both geometries;
+% retain independent depth limits. No resampling or stretching.
+commonX=[min(geometryLimits(:,1)) max(geometryLimits(:,2))];
+geometryLimits(:,1:2)=repmat(commonX,2,1);
 for r=1:4
     g=ceil(r/2);
     for k=1:7
