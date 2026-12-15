@@ -12,19 +12,16 @@ arguments
     o.PlotMaps (1,1) logical = false
     % Reuse a signature-matched ROI report and regenerate only curves.
     o.ReplotOnly (1,1) logical = false
-    o.QualityCases (1,:) string = ["inc_sact","bil_rswe"]
+    o.QualityCases (1,:) string = ["inc_dact","bil_rswe"]
     o.Formats (1,:) string = ["png","pdf"]
 end
-ids=["inc_sact","inc_rswe","bil_sact","bil_rswe"];
-dates=["2026-02-19","2026-02-19","2026-02-27","2026-02-27"];
-folders=["2026Feb19_inc_sp","2026Feb19_inc_rswe","2026Feb27_dl_sp","2026Feb27_dl_rswe"];
-roiNames={["background";"inclusion"],["background";"inclusion"],["soft";"hard"],["soft";"hard"]};
-roiBounds={[26 31 10 15;16 21 21 26],[26 31 10 15;16 21 21 26], ...
-    [11 27 13 15;11 27 24 26],[10 28 11 13;10 28 23 25]};
+cases=paper_experimental_cases();
+ids=cases.case_id';dates=cases.date_folder';folders=cases.experiment_folder';
+roiNames=cases.roi_names;roiBounds=cases.roi_bounds_mm;
 selected=o.SelectedCases;if isequal(selected,"all"),selected=ids;end
 quality=o.QualityCases;if isequal(quality,"all"),quality=ids;end
 assert(~isempty(selected)&&all(ismember(selected,ids))&&all(ismember(quality,ids)), ...
-    "Select inc_sact, inc_rswe, bil_sact, bil_rswe or all.");
+    "Select inc_dact, inc_rswe, bil_sact, bil_rswe or all.");
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf","fig"])));
 base=basic_estimation_settings("all");
 base.processed_run="not_filtered";base.estimation_run="not_filtered";
