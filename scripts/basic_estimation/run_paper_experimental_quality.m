@@ -10,6 +10,8 @@ arguments
     o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
     o.Formats (1,:) string = ["png","pdf"]
+    % Reference B-mode uses the same saved signal-quality acquisition.
+    o.ReferenceFrequency (1,1) double {mustBeMember(o.ReferenceFrequency,[300 400 500 600])} = 400
 end
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
 assert(contains(zoneDirectory,filesep+"2026Feb19_inc_rswe"+filesep+"analysis"+filesep+"not_filtered"+filesep), ...
@@ -49,6 +51,7 @@ for j=1:3
             "Saved zone counts do not match patch data.");
     end
 end
+Tzones=T; % all centers for independent geometric B-mode verification
 T=T(T.sws_valid,:);
 D=D(ismember(D.metric,metrics),:);B=B(ismember(B.metric,metrics),:);
 t=reqml.viz.figureTheme(FontSizePt=8,ResolutionDPI=300);
@@ -64,16 +67,20 @@ for m=1:2
     lim(m,:)=[5*floor(min(v)/5),5*ceil(max(v)/5)];
     if diff(lim(m,:))==0,lim(m,2)=lim(m,1)+5;end
 end
-% One combined six-panel figure, plus independently exportable panels.
-f=newFig(t.figure.double_column_width_in,2*t.figure.paper_row_height_in);
+% Compact six-panel figure, plus independently exportable panels.
+% Shared frequency label and row-specific quality labels reduce repetition.
+f=newFig(t.figure.double_column_width_in,1.75*t.figure.paper_row_height_in);
 tl=tiledlayout(f,2,3,"TileSpacing","compact","Padding","compact");
 for m=1:2
     for j=1:3
         ax=nexttile(tl);drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
         if m==1,title(ax,upperFirst(zones(j)),"FontWeight","normal");end
-        ylabel(ax,labels(m));
+        xlabel(ax,"");
+        if m==1,xticklabels(ax,[]);end
+        if j==1,ylabel(ax,labels(m));else,yticklabels(ax,[]);end
     end
 end
+xlabel(tl,"Frequency (Hz)");
 finish(f,t,o,fullfile(out,"quality_by_zone"));
 for m=1:2
     for j=1:3
@@ -121,12 +128,24 @@ for m=1:2
     end
     finish(f,t,o,fullfile(out,"retention_vs_"+metrics(m)));
 end
-% Preserve the previously verified native B-mode zone overlay, if available.
-for ext=o.Formats
-    src=fullfile(zoneDirectory,"bmode_zone_overlay."+ext);
-    if isfile(src),copyfile(src,fullfile(out,"bmode_zone_overlay."+ext));end
-end
-F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B);
+% Regenerate the native B-mode overlay instead of silently skipping a missing
+% old export. Use the same acquisition and original zone definition.
+reportDirectory=string(fileparts(s.source_csv));
+expectedReport=string(fileparts(fileparts(zoneDirectory)));
+assert(reportDirectory==expectedReport,"Zone source report differs from its parent directory.");
+marker=filesep+"analysis"+filesep+"not_filtered"+filesep;
+assert(contains(reportDirectory,marker),"Missing unfiltered acquisition path.");
+experimentRoot=extractBefore(reportDirectory,marker);
+requested=fullfile(experimentRoot,"processed","not_filtered", ...
+    string(o.ReferenceFrequency)+"Hz","wavefield_sample.mat");
+[sample,hz]=basic_signal_quality_zone_reference(reportDirectory,Tzones,requested);
+overlayOptions=struct("ZoneAlpha",s.zone_alpha,"BModeDBRange",s.bmode_db_range, ...
+    "ShowPatchCenters",false,"Formats",o.Formats);
+basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
+    s.center_mm,s.radii_mm,s.bounds_mm,zones,zc,overlayOptions,t,fullfile(out,"bmode_zone_overlay"));
+overlay=struct("reference_sample",sample,"frequency_hz",hz);
+save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory","overlay");
+F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 disp(A);fprintf("Experimental quality figures: %s\n",out);
 end
 function drawBoxes(ax,T,metric,freq,colors,lim,showLegend)
