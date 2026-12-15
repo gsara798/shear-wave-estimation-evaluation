@@ -10,13 +10,12 @@ arguments
     o.Formats (1,:) string = ["png","pdf"]
     o.Visible (1,1) logical = false
 end
-ids=["inc_sact","inc_rswe","bil_sact","bil_rswe"];
-% Manuscript terminology: approximate experimental propagation regimes.
-% Keep acquisition IDs unchanged; the labels describe excitation geometry.
-configuration=table(ids(:),["Directional-like";"Diffuse-like";"Directional-like";"Diffuse-like"], ...
-    ["Directional-like field configuration";"Diffuse-like field configuration"; ...
-     "Directional-like field configuration";"Diffuse-like field configuration"], ...
-    'VariableNames',["case_id","configuration_short","configuration_label"]);
+cases=paper_experimental_cases();
+ids=cases.case_id';
+% Manuscript terminology and traceable acquisition IDs.
+configuration=table(cases.case_id,cases.configuration,cases.configuration+" field configuration", ...
+    cases.date_folder,cases.experiment_folder, ...
+    'VariableNames',["case_id","configuration_short","configuration_label","date_folder","experiment_folder"]);
 methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
 labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive + QM"];
 freq=(300:100:600)';
@@ -31,13 +30,13 @@ B=paper_mechanical_bands();
 parts=cell(4,1);
 for k=1:4
     file=string(reports.roi_csv(string(reports.case_id)==ids(k)));
-    assert(isfile(file)&&contains(file,filesep+"analysis"+filesep+"not_filtered"+filesep+"multi_roi_reports"+filesep), ...
-        "Expected a saved unfiltered multi-estimator ROI report: %s",file);
+    expectedPath=filesep+fullfile(cases.date_folder(k),cases.experiment_folder(k), ...
+        "analysis","not_filtered","multi_roi_reports")+filesep;
+    assert(isfile(file)&&contains(file,expectedPath), ...
+        "Expected saved unfiltered ROI report for %s (not a superseded acquisition): %s",ids(k),file);
     T=readtable(file,TextType="string");
     T=T(T.M==2&T.step_pixels==2&ismember(T.frequency_hz,freq),:);
-    if k<=2,rois=["background","inclusion"];coords=[26 31 10 15;16 21 21 26];
-    elseif k==3,rois=["soft","hard"];coords=[11 27 13 15;11 27 24 26];
-    else,rois=["soft","hard"];coords=[10 28 11 13;10 28 23 25];end
+    rois=cases.roi_names{k}';coords=cases.roi_bounds_mm{k};
     T=T(ismember(T.roi,[rois,"full_fov"])&ismember(T.estimator,methods),:);
     key=["frequency_hz","estimator","roi"];
     assert(height(T)==60&&height(unique(T(:,key)))==60,"Incomplete or duplicate report: %s",ids(k));
@@ -65,6 +64,8 @@ for field=["mean_sws_m_s","sd_sws_m_s","cv_pct","distance_to_band_m_s", ...
 end
 S.sd_across_frequency_m_s=splitapply(@finiteSD,T.mean_sws_m_s,g);
 S.is_approximate_reference=true(height(S),1);
+S.reference_scope=repmat("original_REQ_phantom_reference",height(S),1);
+S.reference_scope(S.case_id=="inc_dact")="nominal_formulation_reference_other_batch";
 % Matched-frequency comparison of native adaptive and masked ROI means.
 U=T(T.estimator=="adaptive_req",["case_id","roi","frequency_hz","distance_to_band_m_s"]);
 U=renamevars(U,"distance_to_band_m_s","before_distance_m_s");
@@ -112,8 +113,8 @@ for method=["adaptive_req","adaptive_req_masked"]
 end
 % Method comparison: each material and excitation has its own panel.
 for geom=["bilayer","inclusion"]
-    if geom=="bilayer",caseIDs=["bil_sact","bil_rswe"];rois=["soft","hard"];
-    else,caseIDs=["inc_sact","inc_rswe"];rois=["background","inclusion"];end
+    selected=cases(cases.geometry==geom,:);
+    caseIDs=selected.case_id';rois=selected.roi_names{1}';
     f=newFig(theme,theme.figure.double_column_width_in,2*theme.figure.paper_row_height_in,o.Visible);
     tl=tiledlayout(f,2,2,"TileSpacing","compact","Padding","compact");
     for i=1:2
@@ -186,8 +187,8 @@ errorbar(ax,R.frequency_hz(ok),R.mean_sws_m_s(ok),R.sd_sws_m_s(ok), ...
 end
 function materialPanel(ax,T,B,geom,method,lim,t,showLegend)
 hold(ax,"on");
-if geom=="bilayer",ids=["bil_sact","bil_rswe"];rois=["soft","hard"];
-else,ids=["inc_sact","inc_rswe"];rois=["background","inclusion"];end
+cases=paper_experimental_cases();selected=cases(cases.geometry==geom,:);
+ids=selected.case_id';rois=selected.roi_names{1}';
 cc=[t.paper.material_background;t.paper.material_inclusion];
 for j=1:2,band(ax,B(B.case_id==ids(1)&B.roi==rois(j),:),cc(j,:));end
 hh=gobjects(1,4);ll=strings(1,4);
