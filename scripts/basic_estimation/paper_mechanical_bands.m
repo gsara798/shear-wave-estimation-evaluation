@@ -1,5 +1,7 @@
 function B = paper_mechanical_bands(o)
-%PAPER_MECHANICAL_BANDS Mechanical reference for the February 2026 REQ phantoms.
+%PAPER_MECHANICAL_BANDS Published REQ reference bands for the paper phantoms.
+% December DAct is a different phantom: bands are nominal formulation
+% references, not a direct mechanical measurement of that phantom.
 % This is a campaign-specific reference, NOT a general gelatin material model.
 % Source: Radial Energy-Quantile Estimation for Geometry-Aware Local
 % Wavenumber Mapping in Harmonic Shear Wave Elastography,
@@ -59,16 +61,13 @@ else
     source = string(o.ExactBandFile);
 end
 
-% Explicit mapping: the same mechanical specimens define the material
-% reference for both acquisitions of each phantom, not for the full FoV.
-cases = ["inc_sact","inc_rswe","bil_sact","bil_rswe"];
+% Material reference, not a full-FoV reference. December DAct uses the
+% February bands by formulation only; document this distinction explicitly.
+C = paper_experimental_cases();
+cases = C.case_id';
 parts = cell(4,2);
 for k = 1:4
-    if startsWith(cases(k),"inc")
-        rois = ["background","inclusion"];
-    else
-        rois = ["soft","hard"];
-    end
+    rois = C.roi_names{k};
     for j = 1:2
         T = R(R.gelatin_pct==formulation(j),:);
         n = height(T);
@@ -77,8 +76,11 @@ for k = 1:4
         T.reference_kind = repmat(kind,n,1);
         T.reference_source = repmat(source,n,1);
         T.is_approximate = repmat(o.ExactBandFile=="",n,1);
+        scope="original_REQ_phantom_reference";
+        if cases(k)=="inc_dact",scope="nominal_formulation_reference_other_batch";end
+        T.reference_scope=repmat(scope,n,1);
         parts{k,j} = T(:,["case_id","roi","frequency_hz","gelatin_pct",bounds, ...
-            "is_approximate","reference_kind","reference_source"]);
+            "is_approximate","reference_kind","reference_source","reference_scope"]);
     end
 end
 B = vertcat(parts{1,:},parts{2,:},parts{3,:},parts{4,:});
