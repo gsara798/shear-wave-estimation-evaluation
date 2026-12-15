@@ -40,7 +40,7 @@ cases=cases([3 4 1 2],:); % bilayer rows first
 ids=cases.case_id';dates=cases.date_folder';folders=cases.experiment_folder';
 bounds=cases.roi_bounds_mm;
 names=["bmode","wavefield","req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
-headers={"B-mode","Wavefield","REQ Dir.","REQ Diff.","AIA","Adaptive REQ",["Adaptive";"+ QM"]};
+headers={"B-mode","Wavefield","REQ Dir.","REQ Diff.","AIA","Adaptive REQ",["Adaptive REQ";"+ QM"]};
 rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
     ["Inclusion";"Directional-like"],["Inclusion";"Diffuse-like"]};
 t=reqml.viz.figureTheme(FontSizePt=7,ResolutionDPI=300);
@@ -194,7 +194,12 @@ for i=1:n
         end
         if k>1,yticks(ax(i,k),[]);end
         if i<n,xticklabels(ax(i,k),[]);end
-        if k==1,ylabel(ax(i,k),[rowNames{r};"z (mm)"],"FontSize",7);end
+        if k==1
+            % Single-configuration figures identify the regime in the caption.
+            label=rowNames{r};
+            if n==2,label=label(1);end
+            ylabel(ax(i,k),[label;"z (mm)"],"FontSize",7);
+        end
         if i==n&&k==1,xlabel(ax(i,k),"x (mm)","FontSize",7);end
     end
 end
