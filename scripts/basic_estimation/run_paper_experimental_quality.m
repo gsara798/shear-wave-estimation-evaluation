@@ -143,11 +143,73 @@ overlayOptions=struct("ZoneAlpha",s.zone_alpha,"BModeDBRange",s.bmode_db_range, 
     "ShowPatchCenters",false,"Formats",o.Formats);
 basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
     s.center_mm,s.radii_mm,s.bounds_mm,zones,zc,overlayOptions,t,fullfile(out,"bmode_zone_overlay"));
+% Compact combined quality figure: spatial definitions FIRST, retention
+% second, then the two rows of zone-specific distributions. All use saved data.
+compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out);
 overlay=struct("reference_sample",sample,"frequency_hz",hz);
 save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory","overlay");
 F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 disp(A);fprintf("Experimental quality figures: %s\n",out);
 end
+
+function compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out)
+[b,x,z]=basic_estimation_load_bmode(sample);
+[X,Z]=meshgrid(x,z);
+zone=basic_signal_quality_radial_zones(X,Z,s.center_mm,s.radii_mm,s.bounds_mm);
+db=20*log10(max(b/max(b(:)),realmin("double")));
+g=min(max((db-s.bmode_db_range(1))/diff(s.bmode_db_range),0),1);
+rgb=repmat(g,1,1,3);
+for j=1:3
+    mask=zone==zones(j);
+    for q=1:3
+        V=rgb(:,:,q);V(mask)=(1-s.zone_alpha)*V(mask)+s.zone_alpha*zc(j,q);rgb(:,:,q)=V;
+    end
+end
+% Two top panels occupy thirds of the width in a 3x6 layout.
+% The B-mode and retention graph fill the entire first row.
+f=newFig(t.figure.double_column_width_in,5.65);
+tl=tiledlayout(f,3,6,"TileSpacing","compact","Padding","compact");
+ax=nexttile(tl,1,[1 2]);image(ax,x,z,rgb);hold(ax,"on");
+th=linspace(0,2*pi,361);
+for j=1:2
+    plot(ax,s.center_mm(1)+s.radii_mm(j)*cos(th),s.center_mm(2)+s.radii_mm(j)*sin(th), ...
+        "Color",zc(j,:),"LineWidth",1);
+end
+bnd=s.bounds_mm;
+rectangle(ax,"Position",[bnd(1),bnd(3),diff(bnd(1:2)),diff(bnd(3:4))], ...
+    "EdgeColor","w","LineStyle","--");
+axis(ax,"image");ax.YDir="reverse";xlim(ax,[x(1) x(end)]);ylim(ax,[z(1) z(end)]);
+xticks(ax,0:10:40);yticks(ax,0:10:50);xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");
+title(ax,"(a) Spatial zones","FontWeight","normal");
+ax=nexttile(tl,3,[1 4]);hold(ax,"on");
+for j=1:3
+    R=sortrows(A(A.zone==zones(j),:),"frequency_hz");
+    plot(ax,R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
+        "MarkerFaceColor",zc(j,:),"MarkerSize",4,"LineWidth",1.3,"DisplayName",upperFirst(zones(j)));
+end
+xticks(ax,freq);xlim(ax,[280 620]);ylim(ax,[0 105]);yticks(ax,0:25:100);
+xlabel(ax,"Frequency (Hz)");ylabel(ax,"Retention (%)");
+title(ax,"(b) Zonal retention","FontWeight","normal");
+legend(ax,"Location","best","Box","off","FontSize",7);
+shortLabels=["Harmonic SNR (dB)","Complex repeatability (dB)"];
+for m=1:2
+    for j=1:3
+        ax=nexttile(tl,6*m+2*j-1,[1 2]);
+        drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
+        xlabel(ax,"");
+        if m==1,title(ax,upperFirst(zones(j)),"FontWeight","normal");xticklabels(ax,[]);end
+        if j==1,ylabel(ax,shortLabels(m));else,yticklabels(ax,[]);end
+        box(ax,"on");
+    end
+end
+xlabel(tl,"Frequency (Hz)");
+% Rasterized PDF is intentional for native B-mode and translucent boxes.
+guard=onCleanup(@()close(f)); %#ok<NASGU>
+reqml.viz.applyFigureStyle(f,t);
+reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
+    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+end
+
 function drawBoxes(ax,T,metric,freq,colors,lim,showLegend)
 hold(ax,"on");
 % Fixed proxy handles guarantee a two-entry legend even if a group is absent.
