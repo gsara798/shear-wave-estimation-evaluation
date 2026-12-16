@@ -153,61 +153,116 @@ disp(A);fprintf("Experimental quality figures: %s\n",out);
 end
 
 function compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out)
+% Two rows: spatial context on the left, quality distributions on the right.
+% No change to the saved zone geometry or classified patch centers.
 [b,x,z]=basic_estimation_load_bmode(sample);
-[X,Z]=meshgrid(x,z);
-zone=basic_signal_quality_radial_zones(X,Z,s.center_mm,s.radii_mm,s.bounds_mm);
 db=20*log10(max(b/max(b(:)),realmin("double")));
-g=min(max((db-s.bmode_db_range(1))/diff(s.bmode_db_range),0),1);
-rgb=repmat(g,1,1,3);
-for j=1:3
-    mask=zone==zones(j);
-    for q=1:3
-        V=rgb(:,:,q);V(mask)=(1-s.zone_alpha)*V(mask)+s.zone_alpha*zc(j,q);rgb(:,:,q)=V;
+w=t.figure.double_column_width_in;
+left=.46;firstW=1.27;gap=.52;gx=.12;right=.10;
+pw=(w-left-firstW-gap-2*gx-right)/3;
+ph=1.33;bottom=.43;gy=.48;top=.57;
+h=bottom+2*ph+gy+top;
+f=newFig(w,h);
+guard=onCleanup(@()close(f)); %#ok<NASGU>
+xx=[left,left+firstW+gap+(0:2)*(pw+gx)];yy=[bottom+ph+gy,bottom];
+ax=gobjects(2,4);pos=cell(2,4);
+for m=1:2
+    for j=1:4
+        ww=pw;if j==1,ww=firstW;end
+        pos{m,j}=[xx(j) yy(m) ww ph];
+        ax(m,j)=axes(f,"Units","inches","Position",pos{m,j},"PositionConstraint","innerposition");
     end
 end
-% Two top panels occupy thirds of the width in a 3x6 layout.
-% The B-mode and retention graph fill the entire first row.
-f=newFig(t.figure.double_column_width_in,5.65);
-tl=tiledlayout(f,3,6,"TileSpacing","compact","Padding","compact");
-ax=nexttile(tl,1,[1 2]);image(ax,x,z,rgb);hold(ax,"on");
-th=linspace(0,2*pi,361);
-for j=1:2
-    plot(ax,s.center_mm(1)+s.radii_mm(j)*cos(th),s.center_mm(2)+s.radii_mm(j)*sin(th), ...
-        "Color",zc(j,:),"LineWidth",1);
-end
-bnd=s.bounds_mm;
-rectangle(ax,"Position",[bnd(1),bnd(3),diff(bnd(1:2)),diff(bnd(3:4))], ...
-    "EdgeColor","w","LineStyle","--");
-axis(ax,"image");ax.YDir="reverse";xlim(ax,[x(1) x(end)]);ylim(ax,[z(1) z(end)]);
-xticks(ax,0:10:40);yticks(ax,0:10:50);xlabel(ax,"x (mm)");ylabel(ax,"z (mm)");
-title(ax,"(a) Spatial zones","FontWeight","normal");
-ax=nexttile(tl,3,[1 4]);hold(ax,"on");
+% Keep the inclusion boundary visible: outline only, no opaque zone fill.
+drawZoneAnatomy(ax(1,1),db,x,z,s,zc,true);
+title(ax(1,1),"Spatial zones","FontWeight","normal","FontSize",8);
+xlabel(ax(1,1),"x (mm)");ylabel(ax(1,1),"z (mm)");
+hold(ax(2,1),"on");
+lh=gobjects(1,5);
 for j=1:3
     R=sortrows(A(A.zone==zones(j),:),"frequency_hz");
-    plot(ax,R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
-        "MarkerFaceColor",zc(j,:),"MarkerSize",4,"LineWidth",1.3,"DisplayName",upperFirst(zones(j)));
+    lh(j)=plot(ax(2,1),R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
+        "MarkerFaceColor",zc(j,:),"MarkerSize",3.4,"LineWidth",1.1);
 end
-xticks(ax,freq);xlim(ax,[280 620]);ylim(ax,[0 105]);yticks(ax,0:25:100);
-xlabel(ax,"Frequency (Hz)");ylabel(ax,"Retention (%)");
-title(ax,"(b) Zonal retention","FontWeight","normal");
-legend(ax,"Location","best","Box","off","FontSize",7);
-shortLabels=["Harmonic SNR (dB)","Complex repeatability (dB)"];
+xticks(ax(2,1),freq);xlim(ax(2,1),[280 620]);ylim(ax(2,1),[0 105]);yticks(ax(2,1),0:25:100);
+xlabel(ax(2,1),"Frequency (Hz)");ylabel(ax(2,1),"Retention (%)");
+for k=1:2
+    lh(3+k)=plot(ax(2,1),NaN,NaN,"s","Color",colors(k,:), ...
+        "MarkerFaceColor",.25*colors(k,:)+.75*[1 1 1],"MarkerSize",5,"LineStyle","none");
+end
+shortLabels=["Harmonic SNR (dB)","Repeatability (dB)"];
 for m=1:2
     for j=1:3
-        ax=nexttile(tl,6*m+2*j-1,[1 2]);
-        drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
-        xlabel(ax,"");
-        if m==1,title(ax,upperFirst(zones(j)),"FontWeight","normal");xticklabels(ax,[]);end
-        if j==1,ylabel(ax,shortLabels(m));else,yticklabels(ax,[]);end
-        box(ax,"on");
+        a=ax(m,j+1);
+        drawBoxes(a,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),false);
+        xlabel(a,"");
+        if m==1
+            title(a,upperFirst(zones(j)),"FontWeight","normal","FontSize",8);
+            xticklabels(a,[]);
+        end
+        if j==1,ylabel(a,shortLabels(m));else,yticklabels(a,[]);end
     end
 end
-xlabel(tl,"Frequency (Hz)");
-% Rasterized PDF is intentional for native B-mode and translucent boxes.
-guard=onCleanup(@()close(f)); %#ok<NASGU>
+% Common label for the three distribution columns; separate physical axes
+% for the anatomical image and the retention graph.
+annotation(f,"textbox",[(xx(2)-.04)/w,.015,(3*pw+2*gx+.08)/w,.065], ...
+    "String","Frequency (Hz)","EdgeColor","none","HorizontalAlignment","center", ...
+    "VerticalAlignment","middle","FontSize",8,"Margin",0);
+lg=legend(ax(2,1),lh,["Inclusion","Interface","Background","Retained","Rejected valid"], ...
+    "Orientation","horizontal","NumColumns",5,"Box","off","FontSize",7);
+lg.Units="inches";
+if isprop(lg,"ItemTokenSize"),lg.ItemTokenSize=[12 8];end
 reqml.viz.applyFigureStyle(f,t);
+for m=1:2
+    for j=1:4
+        a=ax(m,j);a.FontSize=7;a.LineWidth=.55;grid(a,"off");box(a,"on");
+        ytickformat(a,"%.0f");
+        if j==1,xtickformat(a,"%.0f");end
+        a.XLabel.FontSize=8;a.YLabel.FontSize=8;
+    end
+end
+drawnow;
+lp=lg.Position;lg.Position=[(w-lp(3))/2,h-.12-lp(4),lp(3),lp(4)];
+for m=1:2
+    for j=1:4,ax(m,j).Position=pos{m,j};end
+end
+drawnow;
 reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
     Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+% A separate diagnostic, not a manuscript panel. Same full native axes
+% side by side, with and without the frozen geometry.
+fd=newFig(t.figure.double_column_width_in,3.6);
+gd=onCleanup(@()close(fd)); %#ok<NASGU>
+tl=tiledlayout(fd,1,2,"TileSpacing","compact","Padding","compact");
+for k=1:2
+    a=nexttile(tl);
+    drawZoneAnatomy(a,db,x,z,s,zc,k==2);
+    xlabel(a,"x (mm)");ylabel(a,"z (mm)");
+    if k==1,title(a,"Native B-mode","FontWeight","normal");
+    else,title(a,"Saved zone contours","FontWeight","normal");end
+end
+reqml.viz.applyFigureStyle(fd,t);
+reqml.viz.exportFigure(fd,fullfile(out,"zone_alignment_check"), ...
+    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+end
+
+function drawZoneAnatomy(ax,db,x,z,s,zc,showContours)
+imagesc(ax,x,z,db);colormap(ax,gray(256));clim(ax,s.bmode_db_range);hold(ax,"on");
+if showContours
+    th=linspace(0,2*pi,361);
+    for j=1:2
+        plot(ax,s.center_mm(1)+s.radii_mm(j)*cos(th),s.center_mm(2)+s.radii_mm(j)*sin(th), ...
+            "Color",zc(j,:),"LineWidth",1.0);
+    end
+    b=s.bounds_mm;
+    rectangle(ax,"Position",[b(1),b(3),diff(b(1:2)),diff(b(3:4))], ...
+        "EdgeColor",zc(3,:),"LineStyle","--","LineWidth",.9);
+    plot(ax,s.center_mm(1),s.center_mm(2),"+","Color",zc(1,:),"MarkerSize",5,"LineWidth",.9);
+end
+axis(ax,"image");ax.YDir="reverse";xlim(ax,[x(1) x(end)]);ylim(ax,[z(1) z(end)]);
+xticks(ax,ceil(x(1)/10)*10:10:floor(x(end)/10)*10);
+yticks(ax,ceil(z(1)/10)*10:10:floor(z(end)/10)*10);
+box(ax,"on");grid(ax,"off");
 end
 
 function drawBoxes(ax,T,metric,freq,colors,lim,showLegend)
