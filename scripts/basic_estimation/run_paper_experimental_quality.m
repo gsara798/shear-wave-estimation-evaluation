@@ -138,7 +138,7 @@ assert(contains(reportDirectory,marker),"Missing unfiltered acquisition path.");
 experimentRoot=extractBefore(reportDirectory,marker);
 requested=fullfile(experimentRoot,"processed","not_filtered", ...
     string(o.ReferenceFrequency)+"Hz","wavefield_sample.mat");
-[sample,hz]=basic_signal_quality_zone_reference(reportDirectory,Tzones,requested);
+[sample,hz,referenceMode]=basic_signal_quality_zone_reference(reportDirectory,Tzones,requested);
 overlayOptions=struct("ZoneAlpha",s.zone_alpha,"BModeDBRange",s.bmode_db_range, ...
     "ShowPatchCenters",false,"Formats",o.Formats);
 basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
@@ -146,7 +146,7 @@ basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
 % Compact combined quality figure: spatial definitions FIRST, retention
 % second, then the two rows of zone-specific distributions. All use saved data.
 compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out);
-overlay=struct("reference_sample",sample,"frequency_hz",hz);
+overlay=struct("reference_sample",sample,"frequency_hz",hz,"reference_mode",referenceMode);
 save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory","overlay");
 F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 disp(A);fprintf("Experimental quality figures: %s\n",out);
