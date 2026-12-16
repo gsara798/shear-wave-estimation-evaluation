@@ -17,7 +17,7 @@ configuration=table(cases.case_id,cases.configuration,cases.configuration+" fiel
     cases.date_folder,cases.experiment_folder, ...
     'VariableNames',["case_id","configuration_short","configuration_label","date_folder","experiment_folder"]);
 methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
-labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive + QM"];
+labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive REQ + QM"];
 freq=(300:100:600)';
 assert(all(ismember(["case_id","roi_csv"],string(reports.Properties.VariableNames))));
 assert(height(reports)==4&&all(ismember(ids,string(reports.case_id)))&&numel(unique(reports.case_id))==4, ...
@@ -137,6 +137,44 @@ for geom=["bilayer","inclusion"]
     end
     finish(f,theme,o,fullfile(out,"sws_frequency_comparison_"+geom));
 end
+% Compact manuscript alternative: preserve all ROI/frequency measurements
+% of the two proposed methods; distinguish excitation by line/marker style.
+f=newFig(theme,theme.figure.double_column_width_in,3.65,o.Visible);
+tl=tiledlayout(f,2,2,"TileSpacing","compact","Padding","compact");
+for i=1:2
+    gg=["bilayer","inclusion"];geom=gg(i);
+    selected=cases(cases.geometry==geom,:);caseIDs=selected.case_id';
+    rois=selected.roi_names{1}';
+    for j=1:2
+        ax=nexttile(tl);hold(ax,"on");
+        K=B(B.case_id==caseIDs(1)&B.roi==rois(j),:);
+        K2=B(B.case_id==caseIDs(2)&B.roi==rois(j),:);
+        K=sortrows(K,"frequency_hz");K2=sortrows(K2,"frequency_hz");
+        assert(isequaln(K(:,["frequency_hz","band_min_m_s","band_max_m_s"]), ...
+            K2(:,["frequency_hz","band_min_m_s","band_max_m_s"])),"Reference bands differ by configuration.");
+        cc=theme.paper.material_background;if j==2,cc=theme.paper.material_inclusion;end
+        band(ax,K,cc);
+        h=gobjects(1,4);ll=strings(1,4);
+        for k=1:2
+            for m=1:2
+                method=methods(m+3);color=colors(m+3,:);
+                R=sortrows(T(T.case_id==caseIDs(k)&T.roi==rois(j)&T.estimator==method,:),"frequency_hz");
+                st="-";mk="o";if k==2,st="--";mk="s";end
+                p=(k-1)*2+m;h(p)=curve(ax,R,color,st,mk);
+                ll(p)=labels(m+3)+" ("+selected.configuration(k)+")";
+            end
+        end
+        axesStyle(ax,lim);title(ax,upperFirst(geom)+" - "+upperFirst(rois(j)),"FontWeight","normal");
+        xlabel(ax,"");if i==1,xticklabels(ax,[]);end
+        if j==2,ylabel(ax,"");yticklabels(ax,[]);end
+        if i==1&&j==1
+            lg=legend(ax,h,ll,"NumColumns",2,"Orientation","horizontal","Box","off","FontSize",7);
+            lg.Layout.Tile="north";
+        end
+    end
+end
+xlabel(tl,"Frequency (Hz)");
+finish(f,theme,o,fullfile(out,"sws_frequency_adaptive_compact"));
 % Whole available FoV coverage, distinct from native ROI band agreement.
 f=newFig(theme,theme.figure.paper_two_panel_width_in,theme.figure.paper_panel_height_in,o.Visible);
 ax=axes(f);hold(ax,"on");hh=gobjects(1,4);
