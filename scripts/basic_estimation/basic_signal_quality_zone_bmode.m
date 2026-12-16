@@ -60,5 +60,5 @@ cb=colorbar(ax);cb.Label.String="B-mode magnitude [dB re. maximum]";
 legend(ax,"Location","best","Interpreter","none");
 reqml.viz.applyFigureStyle(fig,theme);
 % Image PDF avoids MATLAB's vector transparency flattening.
-basic_signal_quality_export(fig,base,o.Formats,"image");
+basic_signal_quality_export(fig,base,o.Formats,"image",theme.figure.resolution_dpi);
 end
