@@ -4,12 +4,12 @@ function F=run_paper_experimental_quality(zoneDirectory,o)
 % centers. No temporal processing, inference, mask scoring or zone tuning.
 % Uses raw patch values for boxcharts and existing binned retention statistics.
 arguments
-    zoneDirectory (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","acquisitions", ...
-        "2026-02-19","2026Feb19_inc_rswe","analysis","not_filtered","signal_quality","20261207_152328_395", ...
-        "zone_analysis","20261207_165837_444")
+    % Explicit report prevents accidental reuse of superseded zone geometry.
+    zoneDirectory (1,1) string
     o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
     o.Formats (1,:) string = ["png","pdf"]
+    o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 600
     % Reference B-mode uses the same saved signal-quality acquisition.
     o.ReferenceFrequency (1,1) double {mustBeMember(o.ReferenceFrequency,[300 400 500 600])} = 400
 end
@@ -19,8 +19,10 @@ assert(contains(zoneDirectory,filesep+"2026Feb19_inc_rswe"+filesep+"analysis"+fi
 old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
 addpath(fullfile(o.CodeRoot,"src"),"-begin");
 L=load(fullfile(zoneDirectory,"zone_settings.mat"),"settings");s=L.settings;
-assert(isequal(s.center_mm,[19 25])&&isequal(s.radii_mm,[5 9])&&isequal(s.bounds_mm,[8 30 9 36]), ...
-    "Zone geometry differs from the frozen definition.");
+% Geometry is frozen by the supplied report, not hard-coded in this exporter.
+% The saved labels and counts are independently checked below.
+assert(isfield(s,"definition")&&string(s.definition)=="visual_fixed_radial_center_zones_v1", ...
+    "Unexpected zone definition.");
 T=readtable(fullfile(zoneDirectory,"patch_zone_quality.csv"),TextType="string");
 T=T(T.M==2&T.step_pixels==2&T.estimator=="adaptive_req"&ismember(T.frequency_hz,300:100:600),:);
 for key=["sws_valid","retained"]
@@ -54,7 +56,7 @@ end
 Tzones=T; % all centers for independent geometric B-mode verification
 T=T(T.sws_valid,:);
 D=D(ismember(D.metric,metrics),:);B=B(ismember(B.metric,metrics),:);
-t=reqml.viz.figureTheme(FontSizePt=8,ResolutionDPI=300);
+t=reqml.viz.figureTheme(FontSizePt=8,ResolutionDPI=o.ResolutionDPI);
 colors=[t.paper.adaptive;t.paper.diffuse];
 out=fullfile(o.OutputRoot,"quality_"+string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
 mkdir(out);writetable(A,fullfile(out,"zone_summary.csv"));
@@ -77,7 +79,7 @@ for m=1:2
         if m==1,title(ax,upperFirst(zones(j)),"FontWeight","normal");end
         xlabel(ax,"");
         if m==1,xticklabels(ax,[]);end
-        if j==1,ylabel(ax,labels(m));else,yticklabels(ax,[]);end
+        if j==1,ylabel(ax,labels(m));else,yticks(ax,[]);end
     end
 end
 xlabel(tl,"Frequency (Hz)");
@@ -91,7 +93,7 @@ for m=1:2
     end
 end
 % Retention by frequency: conditional on original valid SWS estimates.
-zc=[t.paper.material_inclusion;t.paper.diffuse;t.rgb.green.main];
+zc=[t.paper.material_inclusion;t.rgb.red.main;t.rgb.green.main];
 f=newFig(t.figure.paper_two_panel_width_in,t.figure.paper_panel_height_in);
 ax=axes(f);hold(ax,"on");
 for j=1:3
@@ -146,7 +148,8 @@ basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
 % Compact combined quality figure: spatial definitions FIRST, retention
 % second, then the two rows of zone-specific distributions. All use saved data.
 compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out);
-overlay=struct("reference_sample",sample,"frequency_hz",hz,"reference_mode",referenceMode);
+overlay=struct("reference_sample",sample,"frequency_hz",hz,"reference_mode",referenceMode, ...
+    "export_resolution_dpi",o.ResolutionDPI);
 save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory","overlay");
 F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 disp(A);fprintf("Experimental quality figures: %s\n",out);
@@ -173,7 +176,7 @@ for m=1:2
         ax(m,j)=axes(f,"Units","inches","Position",pos{m,j},"PositionConstraint","innerposition");
     end
 end
-% Keep the inclusion boundary visible: outline only, no opaque zone fill.
+% Shade the disjoint zones using the same classifier as the saved CSV.
 drawZoneAnatomy(ax(1,1),db,x,z,s,zc,true);
 title(ax(1,1),"Spatial zones","FontWeight","normal","FontSize",8);
 xlabel(ax(1,1),"x (mm)");ylabel(ax(1,1),"z (mm)");
@@ -200,7 +203,7 @@ for m=1:2
             title(a,upperFirst(zones(j)),"FontWeight","normal","FontSize",8);
             xticklabels(a,[]);
         end
-        if j==1,ylabel(a,shortLabels(m));else,yticklabels(a,[]);end
+        if j==1,ylabel(a,shortLabels(m));else,yticks(a,[]);end
     end
 end
 % Common label for the three distribution columns; separate physical axes
@@ -216,7 +219,12 @@ reqml.viz.applyFigureStyle(f,t);
 for m=1:2
     for j=1:4
         a=ax(m,j);a.FontSize=7;a.LineWidth=.55;grid(a,"off");box(a,"on");
-        ytickformat(a,"%.0f");
+        if j<=2
+            ytickformat(a,"%.0f");
+        else
+            % Set this after styling: no ticks or labels on the shared-y panels.
+            yticks(a,[]);yticklabels(a,[]);
+        end
         if j==1,xtickformat(a,"%.0f");end
         a.XLabel.FontSize=8;a.YLabel.FontSize=8;
     end
@@ -228,7 +236,7 @@ for m=1:2
 end
 drawnow;
 reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
-    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+    Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
 % A separate diagnostic, not a manuscript panel. Same full native axes
 % side by side, with and without the frozen geometry.
 fd=newFig(t.figure.double_column_width_in,3.6);
@@ -239,15 +247,33 @@ for k=1:2
     drawZoneAnatomy(a,db,x,z,s,zc,k==2);
     xlabel(a,"x (mm)");ylabel(a,"z (mm)");
     if k==1,title(a,"Native B-mode","FontWeight","normal");
-    else,title(a,"Saved zone contours","FontWeight","normal");end
+    else,title(a,"Saved shaded zones","FontWeight","normal");end
 end
 reqml.viz.applyFigureStyle(fd,t);
 reqml.viz.exportFigure(fd,fullfile(out,"zone_alignment_check"), ...
-    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+    Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
 end
 
 function drawZoneAnatomy(ax,db,x,z,s,zc,showContours)
-imagesc(ax,x,z,db);colormap(ax,gray(256));clim(ax,s.bmode_db_range);hold(ax,"on");
+% Preblend the native B-mode and mutually exclusive zones in RGB.
+% This avoids stacking translucent regions or painting outside the bounds.
+g=min(max((db-s.bmode_db_range(1))/diff(s.bmode_db_range),0),1);
+rgb=repmat(g,1,1,3);
+if showContours
+    [X,Z]=meshgrid(x,z);
+    zone=basic_signal_quality_radial_zones(X,Z,s.center_mm,s.radii_mm,s.bounds_mm);
+    names=["inclusion","interface","background"];
+    for k=1:numel(names)
+        mask=zone==names(k);
+        for channel=1:3
+            plane=rgb(:,:,channel);
+            plane(mask)=(1-s.zone_alpha)*plane(mask)+s.zone_alpha*zc(k,channel);
+            rgb(:,:,channel)=plane;
+        end
+    end
+end
+image(ax,"XData",[x(1) x(end)],"YData",[z(1) z(end)],"CData",rgb);
+hold(ax,"on");
 if showContours
     th=linspace(0,2*pi,361);
     for j=1:2
@@ -294,5 +320,5 @@ end
 function finish(f,t,o,stem)
 guard=onCleanup(@()close(f)); %#ok<NASGU>
 reqml.viz.applyFigureStyle(f,t);
-reqml.viz.exportFigure(f,stem,Formats=o.Formats,ResolutionDPI=300,PdfContentType="vector");
+reqml.viz.exportFigure(f,stem,Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="vector");
 end
