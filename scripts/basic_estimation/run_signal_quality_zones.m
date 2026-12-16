@@ -13,6 +13,7 @@ arguments
     outerRadiusMm (1,1) double {mustBePositive,mustBeFinite}
     o.BoundsMm (1,4) double = [-Inf Inf -Inf Inf]
     o.Formats (1,:) string = ["png","pdf","fig"]
+    o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 600
     o.ReqmlCodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.ShowBModeOverlay (1,1) logical = true
     o.ReferenceSampleFile (1,1) string = ""
@@ -61,9 +62,9 @@ settings=struct("center_mm",centerMm,"radii_mm",radii,"bounds_mm",o.BoundsMm, ..
 settings.show_bmode_overlay=o.ShowBModeOverlay;settings.reference_sample_requested=o.ReferenceSampleFile;
 settings.bmode_db_range=o.BModeDBRange;settings.zone_alpha=o.ZoneAlpha;settings.show_patch_centers=o.ShowPatchCenters;
 writetable(T,fullfile(out,"patch_zone_quality.csv"));
-theme=reqml.viz.figureTheme(FontSizePt=10,ResolutionDPI=300);
+theme=reqml.viz.figureTheme(FontSizePt=10,ResolutionDPI=o.ResolutionDPI);
 zones=["inclusion","interface","background"];
-zc=[theme.rgb.blue.main;theme.rgb.orange.main;theme.rgb.green.main];
+zc=[theme.paper.material_inclusion;theme.rgb.red.main;theme.rgb.green.main];
 overlay=struct("status","disabled","reference_sample","","frequency_hz",NaN,"message","");
 if o.ShowBModeOverlay
     try
@@ -211,5 +212,5 @@ if g==1,s="retained";else,s="rejected valid";end
 end
 function finish(fig,theme,base,o)
 reqml.viz.applyFigureStyle(fig,theme);
-basic_signal_quality_export(fig,base,o.Formats,"vector");
+basic_signal_quality_export(fig,base,o.Formats,"vector",o.ResolutionDPI);
 end
