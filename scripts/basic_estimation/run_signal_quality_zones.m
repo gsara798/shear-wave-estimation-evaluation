@@ -6,6 +6,8 @@ function S=run_signal_quality_zones(reportDirectory,centerMm,innerRadiusMm,outer
 % quality calculation or basic_estimation_config needed. Optional B-mode
 % verification reads only the recorded native B-mode and metadata. The caller supplies
 % geometry from B-mode/phantom design, not the risk or SWS maps.
+% GenerateDiagnosticFigures=false skips all per-zone plots, but leaves the
+% optional B-mode overlay and all CSV statistics unchanged.
 arguments
     reportDirectory {mustBeTextScalar}
     centerMm (1,2) double {mustBeFinite}
@@ -14,6 +16,8 @@ arguments
     o.BoundsMm (1,4) double = [-Inf Inf -Inf Inf]
     o.Formats (1,:) string = ["png","pdf","fig"]
     o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 600
+    % Disable auxiliary plots when only the manuscript statistics are needed.
+    o.GenerateDiagnosticFigures (1,1) logical = true
     o.ReqmlCodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.ShowBModeOverlay (1,1) logical = true
     o.ReferenceSampleFile (1,1) string = ""
@@ -70,6 +74,7 @@ if o.ShowBModeOverlay
     try
         [sample,hz]=basic_signal_quality_zone_reference(reportDirectory,T,o.ReferenceSampleFile);
         overlay.reference_sample=sample;overlay.frequency_hz=hz;
+        fprintf("Exporting B-mode zone overlay: %g Hz\n",hz);
         basic_signal_quality_zone_bmode(sample,T(T.frequency_hz==hz,:),centerMm,radii,o.BoundsMm, ...
             zones,zc,o,theme,fullfile(out,"bmode_zone_overlay"));
         overlay.status="completed";
@@ -86,13 +91,12 @@ labels=["Harmonic signal-to-residual ratio [dB]","Complex repeatability [dB]", .
     "Patch harmonic RMS amplitude [um]","Residual RMS [um]","Predicted risk"];
 combos=unique(T(:,["M","step_pixels"]),"rows","stable");
 A=table();D=table();B=table();
+fprintf("Computing zone statistics from saved patches...\n");
 for k=1:height(combos)
     M=combos.M(k);step=combos.step_pixels(k);U=T(T.M==M&T.step_pixels==step,:);
     freq=unique(U.frequency_hz);
-    dest=fullfile(out,"M"+replace(string(M),".","p")+"_step"+string(step));mkdir(dest);
     for hz=freq(:)'
         W=U(U.frequency_hz==hz,:);
-        zoneMap(W,centerMm,radii,zones,zc,o,theme,fullfile(dest,"zones_"+string(hz)+"Hz"));
         for zone=zones
             Z=W(W.zone==zone,:);V=Z(Z.sws_valid==1,:);
             n=height(V);nr=nnz(V.retained==1);pct=NaN;if n>0,pct=100*nr/n;end
@@ -120,26 +124,41 @@ for k=1:height(combos)
             end
         end
     end
-    for zone=zones
-        Z=U(U.zone==zone&U.sws_valid==1,:);folder=fullfile(dest,zone);mkdir(folder);
-        for m=1:4
-            boxPlot(Z,freq,metrics(m),labels(m),o,theme,fullfile(folder,"box_"+metrics(m)));
-        end
-        for m=1:2
-            W=B(B.M==M&B.step_pixels==step&B.zone==zone&B.metric==metrics(m),:);
-            retentionPlot(W,"frequency_hz",freq,lines(numel(freq)),labels(m),o,theme,fullfile(folder,"retention_vs_"+metrics(m)));
-        end
-    end
-    for hz=freq(:)'
-        for m=1:2
-            W=B(B.M==M&B.step_pixels==step&B.frequency_hz==hz&B.metric==metrics(m),:);
-            retentionPlot(W,"zone",zones,zc,labels(m),o,theme,fullfile(dest,"zone_comparison_"+metrics(m)+"_"+string(hz)+"Hz"));
-        end
-    end
 end
 writetable(A,fullfile(out,"zone_summary.csv"));
 writetable(D,fullfile(out,"zone_quality_distributions.csv"));
 writetable(B,fullfile(out,"zone_retention_bins.csv"));
+fprintf("Zone statistics saved: %s\n",out);
+% Export diagnostics only after saving the complete numerical report.
+if o.GenerateDiagnosticFigures
+    for k=1:height(combos)
+        M=combos.M(k);step=combos.step_pixels(k);U=T(T.M==M&T.step_pixels==step,:);
+        freq=unique(U.frequency_hz);
+        dest=fullfile(out,"M"+replace(string(M),".","p")+"_step"+string(step));mkdir(dest);
+        for hz=freq(:)'
+            W=U(U.frequency_hz==hz,:);
+            zoneMap(W,centerMm,radii,zones,zc,o,theme,fullfile(dest,"zones_"+string(hz)+"Hz"));
+        end
+        for zone=zones
+            Z=U(U.zone==zone&U.sws_valid==1,:);folder=fullfile(dest,zone);mkdir(folder);
+            for m=1:4
+                boxPlot(Z,freq,metrics(m),labels(m),o,theme,fullfile(folder,"box_"+metrics(m)));
+            end
+            for m=1:2
+                W=B(B.M==M&B.step_pixels==step&B.zone==zone&B.metric==metrics(m),:);
+                retentionPlot(W,"frequency_hz",freq,lines(numel(freq)),labels(m),o,theme,fullfile(folder,"retention_vs_"+metrics(m)));
+            end
+        end
+        for hz=freq(:)'
+            for m=1:2
+                W=B(B.M==M&B.step_pixels==step&B.frequency_hz==hz&B.metric==metrics(m),:);
+                retentionPlot(W,"zone",zones,zc,labels(m),o,theme,fullfile(dest,"zone_comparison_"+metrics(m)+"_"+string(hz)+"Hz"));
+            end
+        end
+    end
+else
+    fprintf("Auxiliary zone figures skipped.\n");
+end
 S=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 fprintf("Zone analysis: %s\n",out);disp(A);
 end
@@ -212,5 +231,6 @@ if g==1,s="retained";else,s="rejected valid";end
 end
 function finish(fig,theme,base,o)
 reqml.viz.applyFigureStyle(fig,theme);
+fprintf("Exporting diagnostic: %s\n",base);
 basic_signal_quality_export(fig,base,o.Formats,"vector",o.ResolutionDPI);
 end
