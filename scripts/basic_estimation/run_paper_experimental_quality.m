@@ -3,6 +3,7 @@ function F=run_paper_experimental_quality(zoneDirectory,o)
 % Only unfiltered, M=2, step=2, 300-600 Hz, Adaptive REQ originally valid
 % centers. No temporal processing, inference, mask scoring or zone tuning.
 % Uses raw patch values for boxcharts and existing binned retention statistics.
+% GenerateDiagnosticFigures=false exports only experimental_quality_compact.
 arguments
     % Explicit report prevents accidental reuse of superseded zone geometry.
     zoneDirectory (1,1) string
@@ -10,6 +11,8 @@ arguments
     o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
     o.Formats (1,:) string = ["png","pdf"]
     o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 600
+    % False exports only the compact manuscript figure (no auxiliary figures).
+    o.GenerateDiagnosticFigures (1,1) logical = true
     % Reference B-mode uses the same saved signal-quality acquisition.
     o.ReferenceFrequency (1,1) double {mustBeMember(o.ReferenceFrequency,[300 400 500 600])} = 400
 end
@@ -69,67 +72,7 @@ for m=1:2
     lim(m,:)=[5*floor(min(v)/5),5*ceil(max(v)/5)];
     if diff(lim(m,:))==0,lim(m,2)=lim(m,1)+5;end
 end
-% Compact six-panel figure, plus independently exportable panels.
-% Shared frequency label and row-specific quality labels reduce repetition.
-f=newFig(t.figure.double_column_width_in,1.75*t.figure.paper_row_height_in);
-tl=tiledlayout(f,2,3,"TileSpacing","compact","Padding","compact");
-for m=1:2
-    for j=1:3
-        ax=nexttile(tl);drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
-        if m==1,title(ax,upperFirst(zones(j)),"FontWeight","normal");end
-        xlabel(ax,"");
-        if m==1,xticklabels(ax,[]);end
-        if j==1,ylabel(ax,labels(m));else,yticks(ax,[]);end
-    end
-end
-xlabel(tl,"Frequency (Hz)");
-finish(f,t,o,fullfile(out,"quality_by_zone"));
-for m=1:2
-    for j=1:3
-        f=newFig(t.figure.paper_three_panel_width_in,t.figure.paper_panel_height_in);
-        ax=axes(f,"Position",[.23 .18 .73 .77]);
-        drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
-        ylabel(ax,labels(m));finish(f,t,o,fullfile(out,metrics(m)+"_"+zones(j)));
-    end
-end
-% Retention by frequency: conditional on original valid SWS estimates.
 zc=[t.paper.material_inclusion;t.rgb.red.main;t.rgb.green.main];
-f=newFig(t.figure.paper_two_panel_width_in,t.figure.paper_panel_height_in);
-ax=axes(f);hold(ax,"on");
-for j=1:3
-    R=sortrows(A(A.zone==zones(j),:),"frequency_hz");
-    plot(ax,R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
-        "MarkerFaceColor",zc(j,:),"MarkerSize",4,"LineWidth",1.3,"DisplayName",upperFirst(zones(j)));
-end
-xticks(ax,freq);xlim(ax,[280 620]);ylim(ax,[0 105]);yticks(ax,0:25:100);
-xlabel(ax,"Frequency (Hz)");ylabel(ax,"Retention (%)");legend(ax,"Location","best","Box","off","FontSize",7);
-finish(f,t,o,fullfile(out,"retention_by_zone_frequency"));
-% Alternative quality-retention curves: frequency-specific lines in each zone.
-fc=[t.paper.directional;t.paper.diffuse;t.paper.aia;t.paper.adaptive];
-for m=1:2
-    f=newFig(t.figure.double_column_width_in,t.figure.paper_row_height_in);
-    tl=tiledlayout(f,1,3,"TileSpacing","compact","Padding","compact");
-    E=sortrows(unique(B(B.metric==metrics(m),["bin","lower","upper"])),"bin");
-    ticks=strings(height(E),1);
-    for b=1:height(E)
-        if isinf(E.lower(b)),ticks(b)="<"+string(E.upper(b));
-        elseif isinf(E.upper(b)),ticks(b)=">="+string(E.lower(b));
-        else,ticks(b)=string(E.lower(b))+"–"+string(E.upper(b));end
-    end
-    for j=1:3
-        ax=nexttile(tl);hold(ax,"on");
-        for k=1:4
-            R=sortrows(B(B.metric==metrics(m)&B.zone==zones(j)&B.frequency_hz==freq(k),:),"bin");
-            y=R.retention_pct;y(R.n_original_valid<s.min_bin_count)=NaN;
-            plot(ax,R.bin,y,"-o","Color",fc(k,:),"MarkerFaceColor",fc(k,:),"MarkerSize",3, ...
-                "DisplayName",string(freq(k))+" Hz");
-        end
-        xticks(ax,E.bin);xticklabels(ax,ticks);xtickangle(ax,35);xlim(ax,[.5 height(E)+.5]);ylim(ax,[0 105]);yticks(ax,0:25:100);
-        xlabel(ax,labels(m));ylabel(ax,"Retention (%)");title(ax,upperFirst(zones(j)),"FontWeight","normal");
-        if j==1,legend(ax,"Location","best","Box","off","FontSize",6);end
-    end
-    finish(f,t,o,fullfile(out,"retention_vs_"+metrics(m)));
-end
 % Regenerate the native B-mode overlay instead of silently skipping a missing
 % old export. Use the same acquisition and original zone definition.
 reportDirectory=string(fileparts(s.source_csv));
@@ -140,17 +83,84 @@ assert(contains(reportDirectory,marker),"Missing unfiltered acquisition path.");
 experimentRoot=extractBefore(reportDirectory,marker);
 requested=fullfile(experimentRoot,"processed","not_filtered", ...
     string(o.ReferenceFrequency)+"Hz","wavefield_sample.mat");
+fprintf("Resolving B-mode reference: %g Hz\n",o.ReferenceFrequency);
 [sample,hz,referenceMode]=basic_signal_quality_zone_reference(reportDirectory,Tzones,requested);
-overlayOptions=struct("ZoneAlpha",s.zone_alpha,"BModeDBRange",s.bmode_db_range, ...
-    "ShowPatchCenters",false,"Formats",o.Formats);
-basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
-    s.center_mm,s.radii_mm,s.bounds_mm,zones,zc,overlayOptions,t,fullfile(out,"bmode_zone_overlay"));
 % Compact combined quality figure: spatial definitions FIRST, retention
 % second, then the two rows of zone-specific distributions. All use saved data.
+fprintf("Generating compact manuscript figure...\n");
 compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out);
 overlay=struct("reference_sample",sample,"frequency_hz",hz,"reference_mode",referenceMode, ...
     "export_resolution_dpi",o.ResolutionDPI);
 save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory","overlay");
+fprintf("Compact manuscript figure saved: %s\n",out);
+if o.GenerateDiagnosticFigures
+    overlayOptions=struct("ZoneAlpha",s.zone_alpha,"BModeDBRange",s.bmode_db_range, ...
+        "ShowPatchCenters",false,"Formats",o.Formats);
+    basic_signal_quality_zone_bmode(sample,Tzones(Tzones.frequency_hz==hz,:), ...
+        s.center_mm,s.radii_mm,s.bounds_mm,zones,zc,overlayOptions,t,fullfile(out,"bmode_zone_overlay"));
+    % Compact six-panel figure, plus independently exportable panels.
+    % Shared frequency label and row-specific quality labels reduce repetition.
+    f=newFig(t.figure.double_column_width_in,1.75*t.figure.paper_row_height_in);
+    tl=tiledlayout(f,2,3,"TileSpacing","compact","Padding","compact");
+    for m=1:2
+        for j=1:3
+            ax=nexttile(tl);drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
+            if m==1,title(ax,upperFirst(zones(j)),"FontWeight","normal");end
+            xlabel(ax,"");
+            if m==1,xticklabels(ax,[]);end
+            if j==1,ylabel(ax,labels(m));else,yticks(ax,[]);end
+        end
+    end
+    xlabel(tl,"Frequency (Hz)");
+    finish(f,t,o,fullfile(out,"quality_by_zone"));
+    for m=1:2
+        for j=1:3
+            f=newFig(t.figure.paper_three_panel_width_in,t.figure.paper_panel_height_in);
+            ax=axes(f,"Position",[.23 .18 .73 .77]);
+            drawBoxes(ax,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),m==1&&j==1);
+            ylabel(ax,labels(m));finish(f,t,o,fullfile(out,metrics(m)+"_"+zones(j)));
+        end
+    end
+    % Retention by frequency: conditional on original valid SWS estimates.
+    f=newFig(t.figure.paper_two_panel_width_in,t.figure.paper_panel_height_in);
+    ax=axes(f);hold(ax,"on");
+    for j=1:3
+        R=sortrows(A(A.zone==zones(j),:),"frequency_hz");
+        plot(ax,R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
+            "MarkerFaceColor",zc(j,:),"MarkerSize",4,"LineWidth",1.3,"DisplayName",upperFirst(zones(j)));
+    end
+    xticks(ax,freq);xlim(ax,[280 620]);ylim(ax,[0 105]);yticks(ax,0:25:100);
+    xlabel(ax,"Frequency (Hz)");ylabel(ax,"Retention (%)");legend(ax,"Location","best","Box","off","FontSize",7);
+    finish(f,t,o,fullfile(out,"retention_by_zone_frequency"));
+    % Alternative quality-retention curves: frequency-specific lines in each zone.
+    fc=[t.paper.directional;t.paper.diffuse;t.paper.aia;t.paper.adaptive];
+    for m=1:2
+        f=newFig(t.figure.double_column_width_in,t.figure.paper_row_height_in);
+        tl=tiledlayout(f,1,3,"TileSpacing","compact","Padding","compact");
+        E=sortrows(unique(B(B.metric==metrics(m),["bin","lower","upper"])),"bin");
+        ticks=strings(height(E),1);
+        for b=1:height(E)
+            if isinf(E.lower(b)),ticks(b)="<"+string(E.upper(b));
+            elseif isinf(E.upper(b)),ticks(b)=">="+string(E.lower(b));
+            else,ticks(b)=string(E.lower(b))+"–"+string(E.upper(b));end
+        end
+        for j=1:3
+            ax=nexttile(tl);hold(ax,"on");
+            for k=1:4
+                R=sortrows(B(B.metric==metrics(m)&B.zone==zones(j)&B.frequency_hz==freq(k),:),"bin");
+                y=R.retention_pct;y(R.n_original_valid<s.min_bin_count)=NaN;
+                plot(ax,R.bin,y,"-o","Color",fc(k,:),"MarkerFaceColor",fc(k,:),"MarkerSize",3, ...
+                    "DisplayName",string(freq(k))+" Hz");
+            end
+            xticks(ax,E.bin);xticklabels(ax,ticks);xtickangle(ax,35);xlim(ax,[.5 height(E)+.5]);ylim(ax,[0 105]);yticks(ax,0:25:100);
+            xlabel(ax,labels(m));ylabel(ax,"Retention (%)");title(ax,upperFirst(zones(j)),"FontWeight","normal");
+            if j==1,legend(ax,"Location","best","Box","off","FontSize",6);end
+        end
+        finish(f,t,o,fullfile(out,"retention_vs_"+metrics(m)));
+    end
+else
+    fprintf("Auxiliary manuscript figures skipped.\n");
+end
 F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
 disp(A);fprintf("Experimental quality figures: %s\n",out);
 end
@@ -235,8 +245,12 @@ for m=1:2
     for j=1:4,ax(m,j).Position=pos{m,j};end
 end
 drawnow;
-reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
-    Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
+for fmt=o.Formats
+    fprintf("Exporting experimental_quality_compact.%s at %g dpi...\n",fmt,o.ResolutionDPI);
+    reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
+        Formats=fmt,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
+end
+if ~o.GenerateDiagnosticFigures,return;end
 % A separate diagnostic, not a manuscript panel. Same full native axes
 % side by side, with and without the frozen geometry.
 fd=newFig(t.figure.double_column_width_in,3.6);
@@ -320,5 +334,6 @@ end
 function finish(f,t,o,stem)
 guard=onCleanup(@()close(f)); %#ok<NASGU>
 reqml.viz.applyFigureStyle(f,t);
+fprintf("Exporting diagnostic: %s\n",stem);
 reqml.viz.exportFigure(f,stem,Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="vector");
 end
