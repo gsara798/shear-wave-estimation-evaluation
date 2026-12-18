@@ -59,7 +59,9 @@ if action=="estimate"
             if isfile(ref.estimate_file)&&j.estimator~="aia"
                 try
                     [R,id]=basic_estimation_read_result(ref,C);
-                    if id.source_tree==tree&&isfield(R,"patch_examples")&&isfield(R.metadata,"req_mapping_contract")
+                    % The fixed API independently verifies the saved sample, geometry,
+                    % and mapping contract. Theory-only source edits do not invalidate CDFs.
+                    if isfield(R,"patch_examples")&&isfield(R.metadata,"req_mapping_contract")
                         reuse=R;
                     end
                     clear R

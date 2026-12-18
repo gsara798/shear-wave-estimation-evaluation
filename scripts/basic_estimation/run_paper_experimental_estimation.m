@@ -1,6 +1,6 @@
 function S=run_paper_experimental_estimation(o)
 %RUN_PAPER_EXPERIMENTAL_ESTIMATION Add requested baselines for the four paper cases.
-% Defaults to Intermediate REQ only; does not recompute existing maps or masks.
+% Defaults to all corrected fixed REQ baselines; preserves Adaptive/AIA/masks.
 % Uses the same shared dispatcher as run_estimation and frozen paper settings.
 arguments
     o.DataRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","acquisitions")
@@ -9,7 +9,7 @@ arguments
     o.Mode (1,1) string {mustBeMember(o.Mode,["plan","run"])} = "plan"
     o.SelectedCases (1,:) string = "all"
     o.FrequenciesHz (1,:) double = 300:100:600
-    o.Estimators (1,:) string = "req_intermediate"
+    o.Estimators (1,:) string = ["req_directional","req_intermediate","req_diffuse"]
     o.UseParallel (1,1) logical = true
 end
 base=paper_experimental_config(Estimators=o.Estimators,FrequenciesHz=o.FrequenciesHz,CodeRoot=o.CodeRoot);

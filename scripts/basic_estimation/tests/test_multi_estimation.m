@@ -54,7 +54,7 @@ verifyEqual(t,a.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ-M
     "adaptive_req_full21_unified_pilot_t160_leaf2_v1","300Hz","M2","step2","reqml_result.mat"));
 verifyEqual(t,numel(unique(J.estimate_file)),height(J));
 i=J(J.estimator=="req_intermediate"&J.M==2,:);
-verifyEqual(t,i.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ","intermediate","300Hz","M2","step2","result.mat"));
+verifyEqual(t,i.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ","intermediate",basic_estimation_fixed_theory_contract(),"300Hz","M2","step2","result.mat"));
 end
 
 function testAiaIsotropicNoChange(t)

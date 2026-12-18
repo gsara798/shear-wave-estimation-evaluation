@@ -3,6 +3,11 @@ function [status,R,reuse]=basic_estimation_baseline(j,C,sourceTree,reuse)
 % reuse is a full in-memory REQ result from the same frequency/M/step only.
 id=basic_estimation_input_id(j,C);
 id.version="basic_baseline_inference_v1";id.estimator=j.estimator;id.source_tree=sourceTree;
+if j.estimator~="aia"
+    id.fixed_theory_contract=basic_estimation_fixed_theory_contract();
+    assert(reqml.theory.fixedQuantileContract()==id.fixed_theory_contract, ...
+        "Update the REQ-ML source to the matched theoretical calibration.");
+end
 if isfile(j.estimate_file)
     assert(C.resume,"Estimate exists; select a new estimationRun.");
     [R,old]=basic_estimation_read_result(j,C);
@@ -26,8 +31,15 @@ switch j.estimator
         if isempty(fieldnames(reuse))
             R=reqml.predictFixedSWS(j.sample_file,FieldType=field,M=j.M,StepPixels=j.step_pixels,UseParallel=C.use_parallel,Verbose=true);
         else
-            R=reqml.predictFixedSWS(j.sample_file,FieldType=field,M=j.M,StepPixels=j.step_pixels,ReuseFrom=reuse,UseParallel=C.use_parallel,Verbose=true);
+            try
+                R=reqml.predictFixedSWS(j.sample_file,FieldType=field,M=j.M,StepPixels=j.step_pixels,ReuseFrom=reuse,UseParallel=C.use_parallel,Verbose=true);
+            catch err
+                if ~strcmp(err.identifier,"reqml:InvalidMappingReuse"),rethrow(err);end
+                fprintf("  Mapping contract changed; extracting once for this geometry.\n");
+                R=reqml.predictFixedSWS(j.sample_file,FieldType=field,M=j.M,StepPixels=j.step_pixels,UseParallel=C.use_parallel,Verbose=true);
+            end
         end
+        assert(R.metadata.fixed_theory_contract==id.fixed_theory_contract);
         reuse=R; % Only one full mapping in memory; never save a duplicate.
         R=rmfield(R,intersect(fieldnames(R),{'patch_examples','patch_predictions'}));
 end

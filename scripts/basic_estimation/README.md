@@ -105,3 +105,27 @@ Fquant=run_paper_experimental_final_figures(Pexp.Reports);
 For legacy reports, pass `IncludeIntermediate=false` to both the paper ROI
 analysis (or its ReplotOnly mode) and the final quantitative exporter. Never
 mix old and new common-support statistics.
+
+
+### Corrected fixed theoretical REQ quantiles
+
+Update both this branch and REQ-ML `release/paper-unified-v1` before
+recomputing the paper baselines. The corrected calibration accounts for
+weighted mean removal and the exact discrete spatial window; the new
+fixed maps are stored in each REQ estimator's
+`matched_window_demean_covariance_v2` subdirectory. Old fixed maps remain
+intact and are not reused. The Adaptive REQ, AIA and quality masks keep
+their original locations. Compatible saved Adaptive patch mappings can
+be reused despite a theory-only source update; the REQ API verifies the
+sample identity and spectral geometry.
+
+```matlab
+S = run_paper_experimental_estimation(Mode="plan");
+S = run_paper_experimental_estimation(Mode="run",UseParallel=true);
+disp(S.Quantiles)
+```
+
+The default batch now includes all three fixed baselines (directional,
+intermediate and diffuse), for the original four paper cases and four
+frequencies. Re-run the paper maps and quantitative reports using the new
+results; do not copy the old fixed estimators into the new directory.
