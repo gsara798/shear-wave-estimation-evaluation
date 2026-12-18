@@ -10,6 +10,8 @@ arguments
     o.Mode (1,1) string {mustBeMember(o.Mode,["plan","run"])} = "plan"
     o.SelectedCases (1,:) string = "all"
     o.PlotMaps (1,1) logical = false
+    % For paper-only use: generate/reuse ROI CSVs without individual plots.
+    o.PlotROICurves (1,1) logical = true
     o.IncludeIntermediate (1,1) logical = true
     % Reuse a signature-matched ROI report and regenerate only curves.
     o.ReplotOnly (1,1) logical = false
@@ -53,7 +55,19 @@ reports=table();
 for k=find(ismember(ids,selected))
     C=configs{k};
     fprintf("\n=== %s ===\n",ids(k));
-    if o.ReplotOnly
+    if ~o.PlotROICurves
+        J=basic_estimation_jobs(C);J=J(ismember(J.estimator,C.estimators),:);
+        root=fullfile(C.experiment_root,"analysis",C.estimation_run);
+        source=basic_estimation_find_roi_report(J,C,root);
+        if source==""
+            assert(~o.ReplotOnly,"No current ROI CSV. Run with ReplotOnly=false.");
+            basic_estimation_multi(C,"roi");
+            source=basic_estimation_find_roi_report(J,C,root);
+        end
+        assert(source~="","No matching fresh ROI report.");
+        P=struct("source_csv",source,"output_directory","");
+        if o.PlotMaps&&~o.ReplotOnly,basic_estimation_multi(C,"visualize");end
+    elseif o.ReplotOnly
         J=basic_estimation_jobs(C);J=J(ismember(J.estimator,C.estimators),:);
         oldPath=path;guard=onCleanup(@()path(oldPath));
         addpath(fullfile(C.code_root,"src"),"-begin");

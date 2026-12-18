@@ -2,16 +2,7 @@ function S=basic_estimation_comparison_plots(J,C,root,plotMaps)
 if nargin<4,plotMaps=true;end
 %BASIC_ESTIMATION_COMPARISON_PLOTS Plot a matching saved multi-estimator ROI report.
 % No model loading, estimator inference or mask scoring.
-signature=basic_estimation_roi_signature(J,C);
-d=dir(fullfile(root,"multi_roi_reports","*","roi_signature.mat"));
-assert(~isempty(d),"Run run_roi_analysis first.");
-[~,ix]=sort(string({d.folder}),"descend");source="";
-for k=ix(:)'
-    L=load(fullfile(d(k).folder,d(k).name),"signature");
-    if isequaln(L.signature,signature)
-        source=fullfile(d(k).folder,"roi_statistics.csv");break
-    end
-end
+source=basic_estimation_find_roi_report(J,C,root);
 assert(source~=""&&isfile(source),"No ROI report matches current inputs, estimators and ROI bounds. Run run_roi_analysis.");
 T=readtable(source,"TextType","string");
 names=string(C.roi_names(:));if isempty(names),names="full_fov";end

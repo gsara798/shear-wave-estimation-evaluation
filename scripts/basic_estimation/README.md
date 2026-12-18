@@ -129,3 +129,33 @@ The default batch now includes all three fixed baselines (directional,
 intermediate and diffuse), for the original four paper cases and four
 frequencies. Re-run the paper maps and quantitative reports using the new
 results; do not copy the old fixed estimators into the new directory.
+
+
+### Compact quantitative paper panels
+
+After all current fixed-REQ maps have been generated, summarize their saved
+ROI maps and the existing Adaptive REQ/AIA/quality-masked maps:
+
+```matlab
+Pexp = run_paper_experimental_analysis(Mode="run", ...
+    PlotROICurves=false,QualityCases=strings(1,0));
+Fquant = run_paper_experimental_final_figures(Pexp.Reports,PaperOnly=true);
+disp(Fquant.PerformanceTable)
+disp(Fquant.FrequencyPanels)
+```
+
+The first command reuses an exactly matching ROI signature if available,
+otherwise computes ROI statistics from saved maps only. It does not run
+inference or generate signal-quality sidecars. The final-figure function
+validates the saved source identities and current theory-calibration
+directories before drawing. It exports two otherwise identical 2-by-4
+frequency panels: `sws_frequency_comparison_2x4_sd` (spatial SD bars)
+and `sws_frequency_comparison_2x4_means` (means only), in vector PDF and PNG.
+Rows distinguish directional-like/diffuse-like configurations; columns
+separate the two material ROIs per phantom. All panels and both variants
+share SWS limits and use the existing rounded mechanical reference bands.
+The `experimental_performance_table.csv` is a compact native ROI summary
+of distance to band (m/s) / spatial CV (%), and masked retention (%);
+the long-format CSV records full precision and finite-frequency counts.
+No earlier figures are removed; use `PaperOnly=false` for the existing
+supplemental plots.

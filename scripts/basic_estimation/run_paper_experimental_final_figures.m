@@ -6,10 +6,12 @@ function F=run_paper_experimental_final_figures(reports,o)
 arguments
     reports table
     o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
-    o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
+    o.CodeRoot (1,1) string = ""
     o.Formats (1,:) string = ["png","pdf"]
     o.Visible (1,1) logical = false
     o.IncludeIntermediate (1,1) logical = true
+    % Export only the compact all-method manuscript candidates and tables.
+    o.PaperOnly (1,1) logical = false
 end
 cases=paper_experimental_cases();
 ids=cases.case_id';
@@ -26,7 +28,13 @@ assert(height(reports)==4&&all(ismember(ids,string(reports.case_id)))&&numel(uni
     "Supply exactly the four paper ROI reports.");
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
 old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
-addpath(fullfile(o.CodeRoot,"src"),"-begin");
+codeRoot=o.CodeRoot;
+if codeRoot==""
+    cfg=paper_experimental_config(IncludeIntermediate=o.IncludeIntermediate);
+    codeRoot=cfg.code_root;
+end
+assert(isfolder(fullfile(codeRoot,"src")),"Published REQ-ML src directory missing.");
+addpath(fullfile(codeRoot,"src"),"-begin");
 theme=reqml.viz.figureTheme(FontSizePt=8,ResolutionDPI=300);
 B=paper_mechanical_bands();
 parts=cell(4,1);
@@ -36,6 +44,7 @@ for k=1:4
         "analysis","not_filtered","multi_roi_reports")+filesep;
     assert(isfile(file)&&contains(file,expectedPath), ...
         "Expected saved unfiltered ROI report for %s (not a superseded acquisition): %s",ids(k),file);
+    paper_experimental_validate_roi_signature(file,registry,freq);
     T=readtable(file,TextType="string");
     T=T(T.M==2&T.step_pixels==2&ismember(T.frequency_hz,freq),:);
     rois=cases.roi_names{k}';coords=cases.roi_bounds_mm{k};
@@ -94,14 +103,20 @@ writetable(reports,fullfile(out,"source_reports.csv"));
 writetable(configuration,fullfile(out,"excitation_configurations.csv"));
 writetable(T,fullfile(out,"roi_mechanical_by_frequency.csv"));
 writetable(S,fullfile(out,"roi_mechanical_summary.csv"));
+W=paper_experimental_performance_table(S,cases,methods);
+writetable(W,fullfile(out,"experimental_performance_table.csv"));
 writetable(P,fullfile(out,"adaptive_paired_frequency_summary.csv"));
 writetable(A(A.roi=="full_fov",:),fullfile(out,"full_fov_statistics.csv"));
 % Equal axes for all before/after material plots; never clip spatial SD.
 yr=[T.mean_sws_m_s;T.mean_sws_m_s-T.sd_sws_m_s;T.mean_sws_m_s+T.sd_sws_m_s; ...
     T.band_min_m_s;T.band_max_m_s];
-yr=yr(isfinite(yr));lim=[max(0,floor(2*min(yr))/2),ceil(2*max(yr))/2];
+yr=yr(isfinite(yr));lim=[floor(2*min(yr))/2,ceil(2*max(yr))/2];
 if lim(2)<=lim(1),lim(2)=lim(1)+1;end
 colors=basic_estimation_palette(methods,theme);
+% Same limits, shared legend and identical ROI statistics in both variants.
+paths=paper_experimental_frequency_panel(T,B,cases,registry,lim,theme,o,out);
+writetable(paths,fullfile(out,"frequency_panel_files.csv"));
+if ~o.PaperOnly
 for method=["adaptive_req","adaptive_req_masked"]
     stage="before";if method=="adaptive_req_masked",stage="after";end
     f=newFig(theme,theme.figure.double_column_width_in,theme.figure.paper_panel_height_in,o.Visible);
@@ -199,7 +214,9 @@ yticks(ax,0:25:100);ytickformat(ax,"%.0f");
 legend(ax,hh,["Inclusion directional-like","Inclusion diffuse-like","Bilayer directional-like","Bilayer diffuse-like"], ...
     "Location","best","Box","off","FontSize",7);
 finish(f,theme,o,fullfile(out,"retention_full_fov"));
-F=struct("output_directory",out,"Bands",B,"ByFrequency",T,"Summary",S,"PairedFrequency",P,"Configurations",configuration);
+end % supplemental plots
+F=struct("output_directory",out,"Bands",B,"ByFrequency",T,"Summary",S,"PairedFrequency",P, ...
+    "Configurations",configuration,"PerformanceTable",W,"FrequencyPanels",paths);
 disp(S(:,["case_id","roi","estimator","mean_distance_to_band_m_s","n_finite_distance_to_band_m_s","mean_cv_pct","mean_coverage_pct"]));
 fprintf("Paper experimental figures: %s\n",out);
 end
