@@ -12,7 +12,7 @@ tickStep=.5;if diff(lim)>3,tickStep=1;end
 yt=ceil(lim(1)/tickStep)*tickStep:tickStep:lim(2);
 if numel(yt)<2,yt=linspace(lim(1),lim(2),3);end
 % Fixed physical figure size; no separate legends or repeated axes labels.
-width=theme.figure.double_column_width_in;height=3.35;
+width=theme.figure.double_column_width_in;figureHeight=3.35;
 left=.15;right=.018;smallGap=.018;groupGap=.035;
 w=(1-left-right-2*smallGap-groupGap)/4;
 xs=left+[0,w+smallGap,2*w+smallGap+groupGap,3*w+2*smallGap+groupGap];
@@ -20,7 +20,7 @@ ys=[.58 .235];h=.285;
 paths=table();
 for withSD=[true false]
     vis="off";if o.Visible,vis="on";end
-    f=figure("Units","inches","Position",[1 1 width height],"Color","w","Visible",vis);
+    f=figure("Units","inches","Position",[1 1 width figureHeight],"Color","w","Visible",vis);
     firstAx=gobjects(1);legendHandles=gobjects(1,numel(methods));
     axList=gobjects(2,4);
     for row=1:2
