@@ -20,7 +20,9 @@ switch j.estimator
         end
         % Keep fit diagnostics, not spectra (AIA has none).
     otherwise
-        field="SingleWave";if j.estimator=="req_diffuse",field="Diffuse3D";end
+        registry=basic_estimation_estimators();
+        field=registry.field_type(registry.name==j.estimator);
+        assert(isscalar(field)&&field~="","Unknown fixed REQ estimator.");
         if isempty(fieldnames(reuse))
             R=reqml.predictFixedSWS(j.sample_file,FieldType=field,M=j.M,StepPixels=j.step_pixels,UseParallel=C.use_parallel,Verbose=true);
         else

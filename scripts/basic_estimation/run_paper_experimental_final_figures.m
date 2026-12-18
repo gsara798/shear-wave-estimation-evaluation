@@ -9,6 +9,7 @@ arguments
     o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.Formats (1,:) string = ["png","pdf"]
     o.Visible (1,1) logical = false
+    o.IncludeIntermediate (1,1) logical = true
 end
 cases=paper_experimental_cases();
 ids=cases.case_id';
@@ -16,8 +17,9 @@ ids=cases.case_id';
 configuration=table(cases.case_id,cases.configuration,cases.configuration+" field configuration", ...
     cases.date_folder,cases.experiment_folder, ...
     'VariableNames',["case_id","configuration_short","configuration_label","date_folder","experiment_folder"]);
-methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
-labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive REQ + QM"];
+registry=basic_estimation_estimators();
+if ~o.IncludeIntermediate,registry(registry.name=="req_intermediate",:)=[];end
+methods=registry.name';labels=registry.label';nMethods=numel(methods);
 freq=(300:100:600)';
 assert(all(ismember(["case_id","roi_csv"],string(reports.Properties.VariableNames))));
 assert(height(reports)==4&&all(ismember(ids,string(reports.case_id)))&&numel(unique(reports.case_id))==4, ...
@@ -37,9 +39,14 @@ for k=1:4
     T=readtable(file,TextType="string");
     T=T(T.M==2&T.step_pixels==2&ismember(T.frequency_hz,freq),:);
     rois=cases.roi_names{k}';coords=cases.roi_bounds_mm{k};
+    % The common-unmasked statistics depend on the original estimator set.
+    % Do not silently drop methods from a report generated on shared support.
+    assert(isequal(sort(unique(T.estimator)),sort(methods(:))), ...
+        "Estimator set differs for %s. Re-run the matching paper ROI analysis.",ids(k));
     T=T(ismember(T.roi,[rois,"full_fov"])&ismember(T.estimator,methods),:);
     key=["frequency_hz","estimator","roi"];
-    assert(height(T)==60&&height(unique(T(:,key)))==60,"Incomplete or duplicate report: %s",ids(k));
+    expected=numel(freq)*nMethods*(numel(rois)+1);
+    assert(height(T)==expected&&height(unique(T(:,key)))==expected,"Incomplete or duplicate report: %s",ids(k));
     for j=1:2
         v=table2array(T(T.roi==rois(j),["xmin_mm","xmax_mm","zmin_mm","zmax_mm"]));
         assert(all(abs(v-coords(j,:))<1e-9,"all"),"ROI bounds changed: %s",ids(k));
@@ -50,7 +57,8 @@ for k=1:4
 end
 A=vertcat(parts{:});
 T=innerjoin(A(A.roi~="full_fov",:),B,Keys=["case_id","roi","frequency_hz"]);
-assert(height(T)==160,"Reference join is incomplete.");
+assert(height(T)==height(A(A.roi~="full_fov",:))&& ...
+    height(unique(T(:,["case_id","roi","frequency_hz","estimator"])))==height(T),"Reference join is incomplete.");
 T.distance_to_band_m_s=bandDistance(T.mean_sws_m_s,T.band_min_m_s,T.band_max_m_s);
 T.common_distance_to_band_m_s=bandDistance(T.common_mean_sws_m_s,T.band_min_m_s,T.band_max_m_s);
 T.common_distance_to_band_m_s(T.estimator=="adaptive_req_masked")=NaN;
@@ -93,7 +101,7 @@ yr=[T.mean_sws_m_s;T.mean_sws_m_s-T.sd_sws_m_s;T.mean_sws_m_s+T.sd_sws_m_s; ...
     T.band_min_m_s;T.band_max_m_s];
 yr=yr(isfinite(yr));lim=[max(0,floor(2*min(yr))/2),ceil(2*max(yr))/2];
 if lim(2)<=lim(1),lim(2)=lim(1)+1;end
-colors=[theme.paper.directional;theme.paper.diffuse;theme.paper.aia;theme.paper.adaptive;theme.paper.adaptive_masked];
+colors=basic_estimation_palette(methods,theme);
 for method=["adaptive_req","adaptive_req_masked"]
     stage="before";if method=="adaptive_req_masked",stage="after";end
     f=newFig(theme,theme.figure.double_column_width_in,theme.figure.paper_panel_height_in,o.Visible);
@@ -124,10 +132,10 @@ for geom=["bilayer","inclusion"]
             K=B(B.case_id==caseIDs(i)&B.roi==rois(j),:);
             c=theme.paper.material_background;if j==2,c=theme.paper.material_inclusion;end
             band(ax,K,c);
-            hh=gobjects(1,5);
-            for m=1:5
+            hh=gobjects(1,nMethods);
+            for m=1:nMethods
                 W=sortrows(R(R.estimator==methods(m),:),"frequency_hz");
-                style="-";mark="o";if m==5,style="--";mark="s";end
+                style="-";mark="o";if methods(m)=="adaptive_req_masked",style="--";mark="s";end
                 hh(m)=curve(ax,W,colors(m,:),style,mark);
             end
             axesStyle(ax,lim);
@@ -155,13 +163,14 @@ for i=1:2
         cc=theme.paper.material_background;if j==2,cc=theme.paper.material_inclusion;end
         band(ax,K,cc);
         h=gobjects(1,4);ll=strings(1,4);
+        proposed=find(ismember(methods,["adaptive_req","adaptive_req_masked"]));
         for k=1:2
-            for m=1:2
-                method=methods(m+3);color=colors(m+3,:);
+            for m=1:numel(proposed)
+                idx=proposed(m);method=methods(idx);color=colors(idx,:);
                 R=sortrows(T(T.case_id==caseIDs(k)&T.roi==rois(j)&T.estimator==method,:),"frequency_hz");
                 st="-";mk="o";if k==2,st="--";mk="s";end
                 p=(k-1)*2+m;h(p)=curve(ax,R,color,st,mk);
-                ll(p)=labels(m+3)+" ("+selected.configuration(k)+")";
+                ll(p)=labels(idx)+" ("+selected.configuration(k)+")";
             end
         end
         axesStyle(ax,lim);title(ax,upperFirst(geom)+" - "+upperFirst(rois(j)),"FontWeight","normal");

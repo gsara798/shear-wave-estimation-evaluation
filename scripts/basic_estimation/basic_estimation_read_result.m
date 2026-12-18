@@ -23,8 +23,12 @@ else
             assert(~isfield(id,"aia_isotropization"),"Missing AIA isotropization metadata.");
         end
     else
-        fields=["SingleWave","Diffuse3D"];names=["req_directional","req_diffuse"];
-        assert(R.metadata.field_type==fields(names==j.estimator)&&R.metadata.quantile_source=="discrete_theory");
+        registry=basic_estimation_estimators();
+        field=registry.field_type(registry.name==j.estimator);
+        assert(isscalar(field)&&field~=""&&R.metadata.field_type==field&& ...
+            R.metadata.quantile_source=="discrete_theory"&& ...
+            isfinite(R.metadata.fixed_quantile)&&R.metadata.fixed_quantile>=0&&R.metadata.fixed_quantile<=1, ...
+            "Saved fixed REQ metadata mismatch.");
     end
 end
 m=R.metadata;

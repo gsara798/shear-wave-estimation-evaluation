@@ -10,6 +10,7 @@ arguments
     o.Mode (1,1) string {mustBeMember(o.Mode,["plan","run"])} = "plan"
     o.SelectedCases (1,:) string = "all"
     o.PlotMaps (1,1) logical = false
+    o.IncludeIntermediate (1,1) logical = true
     % Reuse a signature-matched ROI report and regenerate only curves.
     o.ReplotOnly (1,1) logical = false
     o.QualityCases (1,:) string = ["inc_dact","bil_rswe"]
@@ -23,11 +24,8 @@ quality=o.QualityCases;if isequal(quality,"all"),quality=ids;end
 assert(~isempty(selected)&&all(ismember(selected,ids))&&all(ismember(quality,ids)), ...
     "Select inc_dact, inc_rswe, bil_sact, bil_rswe or all.");
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf","fig"])));
-base=basic_estimation_settings("all");
-base.processed_run="not_filtered";base.estimation_run="not_filtered";
-base.frequencies=300:100:600;base.M_values=2;base.step_pixels=2;
-base.estimators=["adaptive_req","req_directional","req_diffuse","aia"];
-base.apply_quality_mask=true;base.formats=o.Formats;base.show_bmode=true;
+base=paper_experimental_config(IncludeIntermediate=o.IncludeIntermediate);
+base.formats=o.Formats;base.show_bmode=true;
 % Do not inherit an interface definition from a different acquisition.
 base.signal_quality.interface_type="none";
 base.signal_quality.interface_parameters_mm=[];
@@ -35,7 +33,7 @@ configs=cell(1,numel(ids));inventory=table();
 for k=find(ismember(ids,selected))
     C=base;C.experiment_root=fullfile(o.DataRoot,dates(k),folders(k));
     C.roi_names=roiNames{k};C.roi_bounds_mm=roiBounds{k};configs{k}=C;
-    J=basic_estimation_jobs(C);
+    J=basic_estimation_jobs(C);J=J(ismember(J.estimator,C.estimators),:);
     Q=table(repmat(ids(k),height(J),1),J.estimator,J.frequency_hz, ...
         isfile(J.sample_file)&isfile(J.manifest_file)&isfile(J.config_file), ...
         isfile(J.estimate_file),J.estimator~="adaptive_req"|isfile(J.mask_file), ...

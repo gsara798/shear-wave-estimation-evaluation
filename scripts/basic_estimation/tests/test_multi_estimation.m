@@ -3,7 +3,7 @@ tests=functiontests(localfunctions);
 end
 function testSelection(t)
 [C,names]=basic_estimation_selection(struct(),"all",true,[]);
-verifyEqual(t,names,["adaptive_req","req_directional","req_diffuse","aia"]);
+verifyEqual(t,names,["adaptive_req","req_directional","req_intermediate","req_diffuse","aia"]);
 verifyTrue(t,C.apply_quality_mask);
 [~,names]=basic_estimation_selection(struct(),"all",false,["aia","req_diffuse","aia"]);
 verifyEqual(t,names,["req_diffuse","aia"]);
@@ -48,11 +48,13 @@ root=string(tempname);mkdir(fullfile(root,"processed","not_filtered","300Hz"));
 guard=onCleanup(@()rmdir(root,"s")); %#ok<NASGU>
 C=struct("experiment_root",root,"processed_run","not_filtered","estimation_run","adaptive_req_v1", ...
     "frequencies","all","M_values",[1.5 2],"step_pixels",2);
-J=basic_estimation_jobs(C);verifyEqual(t,height(J),8);
+J=basic_estimation_jobs(C);verifyEqual(t,height(J),10);
 a=J(J.estimator=="adaptive_req"&J.M==2,:);
 verifyEqual(t,a.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ-ML", ...
     "adaptive_req_full21_unified_pilot_t160_leaf2_v1","300Hz","M2","step2","reqml_result.mat"));
 verifyEqual(t,numel(unique(J.estimate_file)),height(J));
+i=J(J.estimator=="req_intermediate"&J.M==2,:);
+verifyEqual(t,i.estimate_file,fullfile(root,"estimates","adaptive_req_v1","REQ","intermediate","300Hz","M2","step2","result.mat"));
 end
 
 function testAiaIsotropicNoChange(t)
@@ -69,4 +71,26 @@ for spacing=[.0002 .0004;.0004 .0002]'
     verifyEqual(t,Q,expected,"AbsTol",1e-12);verifyEqual(t,d,min(dx,dz));
     verifyEqual(t,Q(3,3),P(3,3),"AbsTol",1e-12);
 end
+end
+
+function testIntermediateRegistry(t)
+R=basic_estimation_estimators();
+I=R(R.name=="req_intermediate",:);
+verifyEqual(t,I.field_type,"PartialDiffuse3D");
+verifyEqual(t,I.theme_key,"intermediate");
+[~,names]=basic_estimation_selection(struct(),"adaptive_req",true,"req_intermediate");
+verifyEqual(t,names,"req_intermediate");
+verifyFalse(t,R.inference(R.name=="adaptive_req_masked"));
+end
+
+function testIntermediateIncludedInCommonSupport(t)
+C=struct("roi_names","inclusion","roi_bounds_mm",[0 1 0 1]);
+D=view("req_directional",[1 2;3 4],true(2));
+I=view("req_intermediate",[1 2;3 NaN],logical([1 1;1 0]));
+F=view("req_diffuse",[1 2;3 4],true(2));
+T=basic_estimation_comparison_roi({D;I;F},C,true);
+T=T(T.roi=="inclusion",:);
+verifyEqual(t,height(T),3);
+verifyEqual(t,T.n_common,3*ones(3,1));
+verifyEqual(t,T.common_mean_sws_m_s,2*ones(3,1));
 end

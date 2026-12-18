@@ -12,7 +12,9 @@ arguments
     o.Frequency (1,1) double {mustBeMember(o.Frequency,[300 400 500 600])} = 400
     o.SwsColorLimits (1,2) double = [1 4]
     o.Formats (1,:) string = ["png","pdf"]
+    o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 300
     o.IncludeIndividual (1,1) logical = true
+    o.IncludeIntermediate (1,1) logical = true
     o.PanelMode (1,1) string {mustBeMember(o.PanelMode,["all","full","directional","diffuse"])} = "all"
     % Physical gaps in inches; no changes to native image coordinates.
     o.HorizontalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .045
@@ -31,24 +33,30 @@ assert(all(isfinite(o.BmodeRangeDB))&&diff(o.BmodeRangeDB)>0);
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
 old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
 addpath(fullfile(o.CodeRoot,"src"),"-begin");
-C=basic_estimation_settings("all");
-C.processed_run="not_filtered";C.estimation_run="not_filtered";
-C.frequencies=o.Frequency;C.M_values=2;C.step_pixels=2;C.apply_quality_mask=true;
-C.estimators=["req_directional","req_diffuse","aia","adaptive_req"];
+C=paper_experimental_config(FrequenciesHz=o.Frequency,CodeRoot=o.CodeRoot, ...
+    IncludeIntermediate=o.IncludeIntermediate);
+methods=basic_estimation_estimators();
+methods=methods(ismember(methods.name,[C.estimators "adaptive_req_masked"]),:);
+% Use paper order for display, independent of the inference execution order.
+C.estimators=methods.name(methods.inference)';
+
 cases=paper_experimental_cases();
 cases=cases([3 4 1 2],:); % bilayer rows first
 ids=cases.case_id';dates=cases.date_folder';folders=cases.experiment_folder';
 bounds=cases.roi_bounds_mm;
-names=["bmode","wavefield","req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
-headers={"B-mode","Wavefield","REQ Dir.","REQ Diff.","AIA","Adaptive REQ",["Adaptive REQ";"+ QM"]};
+names=["bmode","wavefield",methods.name'];
+headers=[{"B-mode","Wavefield"},cellstr(methods.map_label')];
+headers{names=="adaptive_req_masked"}=["Adaptive REQ";"+ QM"];
+nCols=numel(names);nRows=height(cases);nMethods=numel(C.estimators);
 rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
     ["Inclusion";"Directional-like"],["Inclusion";"Diffuse-like"]};
-t=reqml.viz.figureTheme(FontSizePt=7,ResolutionDPI=300);
-D=cell(4,7);A=table();xl=[Inf -Inf];zl=xl;
-for r=1:4
+t=reqml.viz.figureTheme(FontSizePt=7,ResolutionDPI=o.ResolutionDPI);
+D=cell(nRows,nCols);A=table();xl=[Inf -Inf];zl=xl;
+for r=1:nRows
     C.experiment_root=fullfile(o.DataRoot,dates(r),folders(r));
     J=basic_estimation_jobs(C);J=J(ismember(J.estimator,C.estimators),:);
-    assert(height(J)==4);
+    assert(height(J)==nMethods&&all(isfile(J.estimate_file)), ...
+        "Missing saved map(s) for %s at %g Hz. Run the paper estimation first.",ids(r),o.Frequency);
     sample=J.sample_file(1);S=reqml.io.load_wavefield_sample(sample);
     assert(S.frequency_hz==o.Frequency);
     u=real(double(S.wavefield_zx));scale=max(abs(u),[],"all");
@@ -59,8 +67,8 @@ for r=1:4
     D{r,1}=struct("x",x,"z",z,"v",20*log10(max(b/max(b(:)),realmin("double"))));
     xl=[min(xl(1),min(wx)),max(xl(2),max(wx))];
     zl=[min(zl(1),min(wz)),max(zl(2),max(wz))];
-    ref=[];
-    for k=1:4
+    ref=[];retention=NaN;
+    for k=1:nMethods
         j=J(J.estimator==C.estimators(k),:);assert(height(j)==1);
         Q=basic_estimation_view(j,C);
         % Match the physical-coordinate contract used by the ROI analysis.
@@ -85,12 +93,14 @@ for r=1:4
         D{r,k+2}=struct("x",Q.x_mm,"z",Q.z_mm,"v",v);
         xl=[min(xl(1),min(Q.x_mm)),max(xl(2),max(Q.x_mm))];
         zl=[min(zl(1),min(Q.z_mm)),max(zl(2),max(Q.z_mm))];
-        if k==4
+        if j.estimator=="adaptive_req"
             assert(Q.has_quality_mask);
-            D{r,7}=struct("x",Q.x_mm,"z",Q.z_mm,"v",double(Q.masked_sws_map));
+            D{r,names=="adaptive_req_masked"}=struct("x",Q.x_mm,"z",Q.z_mm,"v",double(Q.masked_sws_map));
+            retention=100*nnz(Q.retained_mask)/numel(Q.retained_mask);
         end
     end
-    A=[A;table(ids(r),sample,o.Frequency,scale,100*nnz(Q.retained_mask)/numel(Q.retained_mask), ...
+    assert(isfinite(retention));
+    A=[A;table(ids(r),sample,o.Frequency,scale,retention, ...
         'VariableNames',["case_id","sample_file","frequency_hz","real_wavefield_normalizer","coverage_pct"])]; %#ok<AGROW>
 end
 out=fullfile(o.OutputRoot,"maps_"+string(o.Frequency)+"Hz_"+string(datetime("now","Format","yyyyMMdd_HHmmss_SSS")));
@@ -98,15 +108,15 @@ mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
 % Common physical display limits within each geometry, including both
 % excitation configurations. The underlying images retain their native grids.
 % Preserve separate bilayer and inclusion depths and physical aspect ratios.
-px=cell(4,7);pz=cell(4,7);E=table();
+px=cell(nRows,nCols);pz=cell(nRows,nCols);E=table();
 left=.90;right=.12;bottom=.78;top=.38;gy=o.VerticalGapIn;w=t.figure.double_column_width_in;
-gx=o.HorizontalGapIn*ones(1,6);aw=(w-left-right-sum(gx))/7;
+gx=o.HorizontalGapIn*ones(1,nCols-1);aw=(w-left-right-sum(gx))/nCols;
 assert(aw>0,"Horizontal gap leaves no space for panels.");
 xpos=left+[0 cumsum(aw+gx)];
-ah=zeros(4,7);geometryLimits=zeros(2,4);
+ah=zeros(nRows,nCols);geometryLimits=zeros(2,4);
 for g=1:2
     rows=2*g-1:2*g;
-    columns=1:7;if ~o.UseMapExtentForOverlay,columns=1;end
+    columns=1:nCols;if ~o.UseMapExtentForOverlay,columns=1;end
     limits=[Inf -Inf Inf -Inf];
     for r=rows
         for k=columns
@@ -121,9 +131,9 @@ end
 % retain independent depth limits. No resampling or stretching.
 commonX=[min(geometryLimits(:,1)) max(geometryLimits(:,2))];
 geometryLimits(:,1:2)=repmat(commonX,2,1);
-for r=1:4
+for r=1:nRows
     g=ceil(r/2);
-    for k=1:7
+    for k=1:nCols
         px{r,k}=geometryLimits(g,1:2);pz{r,k}=geometryLimits(g,3:4);
         assert(diff(px{r,k})>0&&diff(pz{r,k})>0);
         ah(r,k)=aw*diff(pz{r,k})/diff(px{r,k});
@@ -140,10 +150,11 @@ base="experimental_maps_"+string(o.Frequency)+"Hz";
 figures=table();
 for mode=modes
     switch mode
-        case "full",rows=1:4;stem=base;
+        case "full",rows=1:nRows;stem=base;
         case "directional",rows=[1 3];stem=base+"_directional";
         case "diffuse",rows=[2 4];stem=base+"_diffuse_like";
     end
+    fprintf("Exporting %s (%d columns)...\n",stem,nCols);drawnow;
     exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o, ...
         xpos,aw,left,right,bottom,top,gy,w,fullfile(out,stem));
     figures=[figures;table(mode,stem,strjoin(ids(rows),","), ...
@@ -151,11 +162,11 @@ for mode=modes
 end
 writetable(figures,fullfile(out,"figure_variants.csv"));
 if o.IncludeIndividual
-    individualRows=1:4;
+    individualRows=1:nRows;
     if o.PanelMode=="directional",individualRows=[1 3];end
     if o.PanelMode=="diffuse",individualRows=[2 4];end
     for r=individualRows
-        for k=1:7
+        for k=1:nCols
             fig=figure("Visible","off","Color","w","Units","inches","Position",[1 1 2.1 2.1*diff(pz{r,k})/diff(px{r,k})+.4]);
             cl=onCleanup(@()close(fig));
             a=axes(fig,"Position",[.19 .17 .77 .79]);
@@ -163,7 +174,7 @@ if o.IncludeIndividual
             xlabel(a,"x (mm)");ylabel(a,"z (mm)");
             reqml.viz.applyFigureStyle(fig,t);
             reqml.viz.exportFigure(fig,fullfile(out,ids(r)+"_"+names(k)), ...
-                Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+                Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
             clear cl
         end
     end
@@ -174,14 +185,14 @@ end
 function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,left,right,bottom,top,gy,w,stem)
 % Each selected row retains exactly the physical scale used in the full figure.
 % Left/right margins are encoded in xpos and aw.
-n=numel(rows);rowH=max(ah(rows,:),[],2);
+n=numel(rows);nCols=size(D,2);rowH=max(ah(rows,:),[],2);
 h=bottom+sum(rowH)+(n-1)*gy+top;
 f=figure("Visible","off","Color","w","Units","inches","Position",[1 1 w h]);
 clean=onCleanup(@()close(f)); %#ok<NASGU>
-ax=gobjects(n,7);pos=cell(n,7);
+ax=gobjects(n,nCols);pos=cell(n,nCols);
 for i=1:n
     r=rows(i);
-    for k=1:7
+    for k=1:nCols
         rowBottom=bottom+sum(rowH(i+1:end))+(n-i)*gy;
         pos{i,k}=[xpos(k),rowBottom+(rowH(i)-ah(r,k))/2,aw,ah(r,k)];
         ax(i,k)=axes(f,"Units","inches","Position",pos{i,k},"PositionConstraint","innerposition");
@@ -209,7 +220,9 @@ cb=colorbar(ax(n,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.
 cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
 cb=colorbar(ax(n,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
 cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
-cb=colorbar(ax(n,7),"southoutside");cb.Units="inches";cb.Position=[xpos(4),.38,xpos(6)+aw-xpos(4),.065];
+% Center the shared SWS colorbar over the interior of the SWS columns.
+cb=colorbar(ax(n,nCols),"southoutside");cb.Units="inches";
+cb.Position=[xpos(4),.38,xpos(nCols-1)+aw-xpos(4),.065];
 % Use exact decimal tick locations rather than rounded labels for 1.75, 3.25, etc.
 ticks=ceil(2*o.SwsColorLimits(1))/2:.5:floor(2*o.SwsColorLimits(2))/2;
 if numel(ticks)<2
@@ -218,10 +231,10 @@ end
 if numel(ticks)>9,ticks=ticks(1:2:end);end
 cb.Ticks=ticks;cb.TickLabels=compose("%.1f",ticks);
 cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
-drawnow;for i=1:n,for k=1:7,ax(i,k).Position=pos{i,k};end,end
+drawnow;for i=1:n,for k=1:nCols,ax(i,k).Position=pos{i,k};end,end
 drawnow;
 reqml.viz.exportFigure(f,stem, ...
-    Formats=o.Formats,ResolutionDPI=300,PdfContentType="image");
+    Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
 end
 
 function drawPanel(ax,D,B,k,bounds,xl,zl,t,o)

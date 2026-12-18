@@ -16,7 +16,7 @@ assert(source~=""&&isfile(source),"No ROI report matches current inputs, estimat
 T=readtable(source,"TextType","string");
 names=string(C.roi_names(:));if isempty(names),names="full_fov";end
 T=T(ismember(T.roi,names),:);
-methods=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
+registry=basic_estimation_estimators();methods=registry.name';
 selected=C.estimators;
 if C.apply_quality_mask&&any(selected=="adaptive_req"),selected(end+1)="adaptive_req_masked";end
 methods=methods(ismember(methods,selected));
@@ -84,11 +84,7 @@ S=struct("source_csv",source,"output_directory",out,"n_rows",height(T));
 fprintf("ROI plots: %s\n",out);
 end
 function c=methodColors(names,theme)
-% Use the shared paper palette rather than hard-coded approximations.
-known=["adaptive_req","adaptive_req_masked","req_directional","req_diffuse","aia"];
-palette=[theme.paper.adaptive;theme.paper.adaptive_masked;theme.paper.directional; ...
-    theme.paper.diffuse;theme.paper.aia];
-[tf,ix]=ismember(names,known);assert(all(tf));c=palette(ix,:);
+c=basic_estimation_palette(names,theme);
 end
 function c=roiColors(names,theme)
 c=lines(numel(names));
@@ -107,9 +103,8 @@ for k=1:numel(names)
     y=R.(yName);c=colors(k,:);
     style="-";marker="o";label=replace(names(k),"_"," ");
     if key=="estimator"
-        keys=["req_directional","req_diffuse","aia","adaptive_req","adaptive_req_masked"];
-        labels=["REQ directional","REQ diffuse","AIA","Adaptive REQ","Adaptive + QM"];
-        label=labels(keys==names(k));
+        registry=basic_estimation_estimators();
+        label=registry.label(registry.name==names(k));
         if names(k)=="adaptive_req_masked",style="--";marker="s";end
     end
     plot(ax,R.frequency_hz,y,"LineStyle",style,"Marker",marker, ...

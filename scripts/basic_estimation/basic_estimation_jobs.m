@@ -16,21 +16,14 @@ if ischar(freq)||isstring(freq)
 end
 validateattributes(freq,{'numeric'},{'vector','nonempty','finite','positive'});
 J=table();
+R=basic_estimation_estimators();R=sortrows(R(R.inference,:),"execution_order");
 root=fullfile(C.experiment_root,"estimates",C.estimation_run);
 for hz=unique(freq(:)',"stable")
     for M=unique(C.M_values(:)',"stable")
         input=fullfile(processed,sprintf("%gHz",hz));
-        for estimator=["adaptive_req","req_directional","req_diffuse","aia"]
-            switch estimator
-                case "adaptive_req"
-                    base=fullfile(root,"REQ-ML","adaptive_req_full21_unified_pilot_t160_leaf2_v1");file="reqml_result.mat";
-                case "req_directional"
-                    base=fullfile(root,"REQ","directional");file="result.mat";
-                case "req_diffuse"
-                    base=fullfile(root,"REQ","diffuse");file="result.mat";
-                case "aia"
-                    base=fullfile(root,"AIA","aia_xz_boxcar_v1");file="result.mat";
-            end
+        for e=1:height(R)
+            estimator=R.name(e);
+            base=fullfile(root,R.relative_directory(e));file=R.file_name(e);
             out=fullfile(base,sprintf("%gHz",hz),"M"+string(M),"step"+string(C.step_pixels));
             J=[J;table(estimator,hz,M,C.step_pixels,fullfile(input,"wavefield_sample.mat"), ...
                 fullfile(input,"processing_manifest.json"),fullfile(processed,"run_config.json"), ...

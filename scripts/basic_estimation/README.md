@@ -2,7 +2,7 @@
 
 Edit `basic_estimation_config.m` for the experiment, processing and estimation run, frequencies, M, step, paths, physical ROI bounds and figure formats. Add the following to an existing local config (before or after the C struct definition):
 ```matlab
-estimators = "all"; % or ["adaptive_req","req_directional","req_diffuse","aia"]
+estimators = "all"; % or ["adaptive_req","req_directional","req_intermediate","req_diffuse","aia"]
 applyQualityMask = true; % optional; Adaptive REQ only
 ```
 Older configs default to Adaptive REQ with the mask enabled. Defaults in the tracked template remain adaptive-only to avoid unexpectedly launching costly AIA fitting.
@@ -22,6 +22,7 @@ All five stages and run_all accept an optional method name/vector or "all", over
 
 - adaptive_req: existing published Adaptive REQ v1 (Full21); run_load_models optionally preloads both models once per MATLAB session. Existing adaptive checkpoint layout and identity checks are preserved. The mask is separate, with frozen cutoff 0.35090525793650784; 85% refers to validation, not experimental retention.
 - req_directional: published reqml.predictFixedSWS, FieldType="SingleWave".
+- req_intermediate: same API, FieldType="PartialDiffuse3D", the arithmetic mean of the discrete directional and diffuse quantiles at the actual acquisition geometry, M and reference speed. It is never an average of the SWS maps.
 - req_diffuse: same API, FieldType="Diffuse3D".
 - aia: published reqml.predictAiaSWS, aia_xz_boxcar_v1, the k-Wave baseline (boxcar, 180 angles, reference speed 3 m/s, no smoothing; requires Curve Fitting Toolbox; automatically handles anisotropic experimental samples). No ML model. Retains patch fit diagnostics. All-invalid fits fail explicitly.
 
@@ -34,7 +35,7 @@ With resume=true, identical existing checkpoints are reused. Conflicts never ove
 ## Outputs
 
 Existing Adaptive REQ output: estimates/<estimationRun>/REQ-ML/adaptive_req_full21_unified_pilot_t160_leaf2_v1/<frequency>Hz/M<M>/step<step>/reqml_result.mat and quality_mask_target85_v1.mat.
-Baselines: estimates/<estimationRun>/REQ/directional, REQ/diffuse, or AIA/aia_xz_boxcar_v1, with the same frequency/M/step hierarchy and result.mat. Figures in each job's figures directory. The unmasked maps are always available; mask diagnostics only appear when requested. B-mode overlays support lab and legacy EWP acquisitions. Lab uses explicit metadata.map.bmodeXmm/bmodeZmm; legacy uses dinf.dx/dz in meters, the recorded native IQ variable dimensions and EWP's zero-origin coordinate convention. The processed field must lie within the native legacy B-mode grid. Missing or mismatched metadata still skips overlays with a specific reason. IQ movies are inspected using whos only; no reprocessing or image stretching. Maps have common SWS color limits and depth orientation, with invalid pixels gray.
+Baselines: estimates/<estimationRun>/REQ/directional, REQ/intermediate, REQ/diffuse, or AIA/aia_xz_boxcar_v1, with the same frequency/M/step hierarchy and result.mat. Figures in each job's figures directory. The unmasked maps are always available; mask diagnostics only appear when requested. B-mode overlays support lab and legacy EWP acquisitions. Lab uses explicit metadata.map.bmodeXmm/bmodeZmm; legacy uses dinf.dx/dz in meters, the recorded native IQ variable dimensions and EWP's zero-origin coordinate convention. The processed field must lie within the native legacy B-mode grid. Missing or mismatched metadata still skips overlays with a specific reason. IQ movies are inspected using whos only; no reprocessing or image stretching. Maps have common SWS color limits and depth orientation, with invalid pixels gray.
 
 Combined CSVs: analysis/<estimationRun>/multi_<action>_reports/<timestamp>/summary.csv. ROI statistics: multi_roi_reports/<timestamp>/roi_statistics.csv, with estimator, frequency, M, step, ROI, bounds, native valid count, all geometric centers, coverage, mean/median SWS, sample spatial SD and CV. Masked Adaptive REQ is an extra output category (adaptive_req_masked), never a separate inference. Common-support statistics are defined on the intersection of all selected unmasked valid centers, only for complete groups; masked common statistics are deliberately NaN. Mismatched physical patch grids fail rather than interpolate. Coverage denominators include all geometric ROI centers. Empty ROIs remain NaN, SD/CV undefined with fewer than two samples. No truth-based metrics for experimental data.
 
@@ -50,3 +51,57 @@ addpath("scripts/basic_estimation");
 runtests("scripts/basic_estimation/tests/test_multi_estimation.m")
 ```
 These tests use synthetic map structs and do not require models, acquisitions or Curve Fitting Toolbox. Real-data API execution should be verified on the target MATLAB installation.
+
+
+## Paper upgrade: add Intermediate REQ and regenerate the maps
+
+Use the four frozen acquisition IDs and their original `not_filtered`
+processing/estimation run, M=2, step=2. The shared estimator registry
+contains Intermediate REQ by default and keeps the existing checkpoint
+paths, unfiltered input, ROI bounds and quality mask unchanged. Update both
+repositories to their paper branches (REQ-ML `release/paper-unified-v1`, and
+this repository `feature/basic-estimation-scripts`). Preserve your local
+`basic_estimation_config.m` settings; no edit is required for this workflow.
+
+```matlab
+% From scripts/basic_estimation (or add this folder to the MATLAB path).
+Eint=run_paper_experimental_estimation(Mode="plan");
+% Optional 400-Hz-only pilot for the manuscript maps:
+Eint=run_paper_experimental_estimation(Mode="run",FrequenciesHz=400,UseParallel=true);
+% All 16 paper acquisition/frequency combinations, including the pilot:
+Eint=run_paper_experimental_estimation(Mode="run",UseParallel=true);
+Fmaps=run_paper_experimental_maps(Frequency=400,IncludeIndividual=false);
+```
+
+The estimation stage defaults to **only** `req_intermediate`; all methods
+can still be explicitly selected through the regular dispatcher. It reuses
+compatible saved adaptive mappings when available under the existing source
+identity contract, otherwise performs extraction for Intermediate REQ only.
+No model loading, IQ reprocessing, quality-mask scoring or old baseline
+inversion is needed for the default selection. Existing files are never
+overwritten. A new paper report records the selected jobs, source geometry
+and per-case fixed quantiles; the expected value is checked against the
+existing directional and diffuse quantiles and their matched patch centers.
+The standard per-acquisition checkpoints are resumable.
+
+The 400-Hz map exporter retains the full, directional-only and diffuse-like-only
+variants and adds a REQ Int. column between REQ Dir. and REQ Diff. Native
+coordinates, common axes, ROIs, colors and B-mode transparency are unchanged.
+Use `PanelMode="directional"` for the compact directional-like figure alone,
+`ResolutionDPI=600` for a higher-resolution export, or
+`IncludeIntermediate=false` to reproduce the previous seven-column layout.
+
+For the later quantitative stage, rerun the paper ROI analysis so the common
+unmasked support includes Intermediate REQ; no inference is needed. Existing
+five-method ROI summaries and figures are untouched. The quantitative plotter
+uses the shared yellow Intermediate REQ color without changing the prior
+panel design:
+
+```matlab
+Pexp=run_paper_experimental_analysis(Mode="run",QualityCases=strings(1,0));
+Fquant=run_paper_experimental_final_figures(Pexp.Reports);
+```
+
+For legacy reports, pass `IncludeIntermediate=false` to both the paper ROI
+analysis (or its ReplotOnly mode) and the final quantitative exporter. Never
+mix old and new common-support statistics.
