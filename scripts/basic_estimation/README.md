@@ -159,3 +159,33 @@ of distance to band (m/s) / spatial CV (%), and masked retention (%);
 the long-format CSV records full precision and finite-frequency counts.
 No earlier figures are removed; use `PaperOnly=false` for the existing
 supplemental plots.
+
+## Experimental quantiles before masking
+
+Run in the same folder as the final paper figures. The plan checks for
+saved Adaptive REQ and fixed REQ estimates without loading models or masks.
+
+```matlab
+plan = run_paper_experimental_quantiles();
+Q = run_paper_experimental_quantiles(Mode="run",Visible=true);
+disp(Q.ByConfiguration)
+disp(Q.output_directory)
+```
+
+Optional DataRoot, CodeRoot, OutputRoot and Formats follow the other paper
+entry points. Each run creates a fresh directory with inputs.csv, a figure
+in the SWS panel order and two tables.
+
+- quantiles_by_roi.csv reports the saved directional, intermediate and
+  diffuse quantiles, the absolute fixed endpoint gap, and the adaptive
+  median and quartiles. Each mean_abs_diff column averages absolute
+  patchwise differences from one fixed reference. Percentages compare
+  the two endpoints only, with numerical ties reported separately.
+  All methods use common valid REQ centers inside the physical ROI before
+  masking. Missing support gives zero counts and NaN statistics.
+- quantiles_by_configuration.csv compares adaptive medians for matched
+  phantom, ROI and frequency groups. The signed change is diffuse-like
+  minus directional-like. Acquisitions are not paired pixel by pixel.
+
+The bars show spatial quartiles. The comparisons are descriptive and do
+not impose an equivalence threshold or assign a propagation regime.

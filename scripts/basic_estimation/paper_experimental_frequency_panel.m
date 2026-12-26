@@ -3,8 +3,7 @@ function paths=paper_experimental_frequency_panel(T,B,cases,registry,lim,theme,o
 % Rows: propagation configurations. Columns: two material ROIs per phantom.
 % Both variants display the identical native-ROI means and share limits.
 methods=registry.name';labels=registry.label';colors=basic_estimation_palette(methods,theme);
-geometries=["bilayer","inclusion"];
-configurations=["Directional-like","Diffuse-like"];
+[geometries,configurations]=paper_experimental_panel_order();
 freq=sort(unique(T.frequency_hz));
 assert(numel(freq)>=2&&all(diff(freq)>0));
 xRange=[freq(1)-.15*min(diff(freq)),freq(end)+.15*min(diff(freq))];
