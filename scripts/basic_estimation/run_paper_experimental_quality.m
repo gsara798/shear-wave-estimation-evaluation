@@ -3,12 +3,16 @@ function F=run_paper_experimental_quality(zoneDirectory,o)
 % Only unfiltered, M=2, step=2, 300-600 Hz, Adaptive REQ originally valid
 % centers. No temporal processing, inference, mask scoring or zone tuning.
 % Uses raw patch values for boxcharts and existing binned retention statistics.
-% GenerateDiagnosticFigures=false exports only experimental_quality_compact.
+% The paper figure shows zones, retention and complex repeatability only.
+% GenerateDiagnosticFigures=false skips auxiliary plots (including SNR).
+% FinalFigureDirectory optionally copies the PDF to experimental_quality.pdf
+% in an existing folder, replacing the previous final copy if present.
 arguments
     % Explicit report prevents accidental reuse of superseded zone geometry.
     zoneDirectory (1,1) string
     o.CodeRoot (1,1) string = fullfile(getenv("HOME"),"local","req-ml-paper")
     o.OutputRoot (1,1) string = fullfile(getenv("HOME"),"local","adaptive-req-paper","data","experimental","paper_figures")
+    o.FinalFigureDirectory (1,1) string = ""
     o.Formats (1,:) string = ["png","pdf"]
     o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 600
     % False exports only the compact manuscript figure (no auxiliary figures).
@@ -17,6 +21,10 @@ arguments
     o.ReferenceFrequency (1,1) double {mustBeMember(o.ReferenceFrequency,[300 400 500 600])} = 400
 end
 assert(~isempty(o.Formats)&&all(ismember(o.Formats,["png","pdf"])));
+if o.FinalFigureDirectory~=""
+    assert(isfolder(o.FinalFigureDirectory)&&any(o.Formats=="pdf"), ...
+        "FinalFigureDirectory requires an existing folder and PDF export.");
+end
 assert(contains(zoneDirectory,filesep+"2026Feb19_inc_rswe"+filesep+"analysis"+filesep+"not_filtered"+filesep), ...
     "Expected the unfiltered inclusion diffuse-like zone report.");
 old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
@@ -66,8 +74,12 @@ mkdir(out);writetable(A,fullfile(out,"zone_summary.csv"));
 writetable(D,fullfile(out,"zone_quality_distributions.csv"));
 writetable(B,fullfile(out,"zone_retention_bins.csv"));
 save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory");
-lim=zeros(2,2);
-for m=1:2
+% Only the optional diagnostics need the SNR distribution.
+repeatIndex=find(metrics=="complex_repeatability_db");
+lim=nan(numel(metrics),2);
+plotMetrics=repeatIndex;
+if o.GenerateDiagnosticFigures,plotMetrics=1:numel(metrics);end
+for m=plotMetrics
     v=T.(metrics(m));v=v(isfinite(v));assert(~isempty(v),"Missing finite quality data.");
     lim(m,:)=[5*floor(min(v)/5),5*ceil(max(v)/5)];
     if diff(lim(m,:))==0,lim(m,2)=lim(m,1)+5;end
@@ -85,10 +97,9 @@ requested=fullfile(experimentRoot,"processed","not_filtered", ...
     string(o.ReferenceFrequency)+"Hz","wavefield_sample.mat");
 fprintf("Resolving B-mode reference: %g Hz\n",o.ReferenceFrequency);
 [sample,hz,referenceMode]=basic_signal_quality_zone_reference(reportDirectory,Tzones,requested);
-% Compact combined quality figure: spatial definitions FIRST, retention
-% second, then the two rows of zone-specific distributions. All use saved data.
+% One-row paper figure. Original validity filtering and zone counts are unchanged.
 fprintf("Generating compact manuscript figure...\n");
-compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out);
+compactQuality(sample,s,A,T,zones,zc,colors,metrics(repeatIndex),lim(repeatIndex,:),freq,t,o,out);
 overlay=struct("reference_sample",sample,"frequency_hz",hz,"reference_mode",referenceMode, ...
     "export_resolution_dpi",o.ResolutionDPI);
 save(fullfile(out,"zone_settings.mat"),"s","zoneDirectory","overlay");
@@ -162,88 +173,80 @@ else
     fprintf("Auxiliary manuscript figures skipped.\n");
 end
 F=struct("output_directory",out,"ZoneSummary",A,"Distributions",D,"RetentionBins",B,"BModeOverlay",overlay);
+if o.FinalFigureDirectory~=""
+    src=fullfile(out,"experimental_quality_compact.pdf");
+    info=dir(src);
+    assert(isscalar(info)&&info.bytes>0,"Missing or empty compact PDF: %s",src);
+    dst=fullfile(o.FinalFigureDirectory,"experimental_quality.pdf");
+    [ok,msg]=copyfile(src,dst,"f");
+    assert(ok,"Could not copy the final PDF: %s",msg);
+    F.final_pdf=dst;
+    fprintf("Final figure: %s\n",dst);
+end
 disp(A);fprintf("Experimental quality figures: %s\n",out);
 end
 
-function compactQuality(sample,s,A,T,zones,zc,colors,metrics,lim,freq,t,o,out)
-% Two rows: spatial context on the left, quality distributions on the right.
-% No change to the saved zone geometry or classified patch centers.
+function compactQuality(sample,s,A,T,zones,zc,colors,metric,lim,freq,t,o,out)
+% One row with independent spatial and retention axes, and three zone
+% panels sharing frequency positions and a single repeatability scale.
 [b,x,z]=basic_estimation_load_bmode(sample);
 db=20*log10(max(b/max(b(:)),realmin("double")));
 w=t.figure.double_column_width_in;
-left=.46;firstW=1.27;gap=.52;gx=.12;right=.10;
-pw=(w-left-firstW-gap-2*gx-right)/3;
-ph=1.33;bottom=.43;gy=.48;top=.57;
-h=bottom+2*ph+gy+top;
+left=.43;right=.075;zoneW=1.02;retW=1.14;gx=.105;
+retX=left+zoneW+.49;boxX=retX+retW+.48;
+pw=(w-boxX-2*gx-right)/3;
+ph=1.24;bottom=.40;top=.56;h=bottom+ph+top;
 f=newFig(w,h);
 guard=onCleanup(@()close(f)); %#ok<NASGU>
-xx=[left,left+firstW+gap+(0:2)*(pw+gx)];yy=[bottom+ph+gy,bottom];
-ax=gobjects(2,4);pos=cell(2,4);
-for m=1:2
-    for j=1:4
-        ww=pw;if j==1,ww=firstW;end
-        pos{m,j}=[xx(j) yy(m) ww ph];
-        ax(m,j)=axes(f,"Units","inches","Position",pos{m,j},"PositionConstraint","innerposition");
-    end
+xx=[left retX boxX+(0:2)*(pw+gx)];
+ww=[zoneW retW pw pw pw];
+ax=gobjects(1,5);pos=cell(1,5);
+for j=1:5
+    pos{j}=[xx(j) bottom ww(j) ph];
+    ax(j)=axes(f,"Units","inches","Position",pos{j},"PositionConstraint","innerposition");
 end
-% Shade the disjoint zones using the same classifier as the saved CSV.
-drawZoneAnatomy(ax(1,1),db,x,z,s,zc,true);
-title(ax(1,1),"Spatial zones","FontWeight","normal","FontSize",8);
-xlabel(ax(1,1),"x (mm)");ylabel(ax(1,1),"z (mm)");
-hold(ax(2,1),"on");
+drawZoneAnatomy(ax(1),db,x,z,s,zc,true);
+xlabel(ax(1),"x (mm)");ylabel(ax(1),"z (mm)");
+hold(ax(2),"on");
 lh=gobjects(1,5);
 for j=1:3
     R=sortrows(A(A.zone==zones(j),:),"frequency_hz");
-    lh(j)=plot(ax(2,1),R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
+    lh(j)=plot(ax(2),R.frequency_hz,R.retention_pct,"-o","Color",zc(j,:), ...
         "MarkerFaceColor",zc(j,:),"MarkerSize",3.4,"LineWidth",1.1);
 end
-xticks(ax(2,1),freq);xlim(ax(2,1),[280 620]);ylim(ax(2,1),[0 105]);yticks(ax(2,1),0:25:100);
-xlabel(ax(2,1),"Frequency (Hz)");ylabel(ax(2,1),"Retention (%)");
+xticks(ax(2),freq);xlim(ax(2),[280 620]);ylim(ax(2),[0 105]);yticks(ax(2),0:25:100);
+ylabel(ax(2),"Retention (%)");
 for k=1:2
-    lh(3+k)=plot(ax(2,1),NaN,NaN,"s","Color",colors(k,:), ...
+    lh(3+k)=plot(ax(2),NaN,NaN,"s","Color",colors(k,:), ...
         "MarkerFaceColor",.25*colors(k,:)+.75*[1 1 1],"MarkerSize",5,"LineStyle","none");
 end
-shortLabels=["Harmonic SNR (dB)","Repeatability (dB)"];
-for m=1:2
-    for j=1:3
-        a=ax(m,j+1);
-        drawBoxes(a,T(T.zone==zones(j),:),metrics(m),freq,colors,lim(m,:),false);
-        xlabel(a,"");
-        if m==1
-            title(a,upperFirst(zones(j)),"FontWeight","normal","FontSize",8);
-            xticklabels(a,[]);
-        end
-        if j==1,ylabel(a,shortLabels(m));else,yticks(a,[]);end
-    end
+for j=1:3
+    a=ax(j+2);
+    drawBoxes(a,T(T.zone==zones(j),:),metric,freq,colors,lim,false);
+    xlabel(a,"");
+    if j==1,ylabel(a,"Repeatability (dB)");else,yticks(a,[]);end
 end
-% Common label for the three distribution columns; separate physical axes
-% for the anatomical image and the retention graph.
-annotation(f,"textbox",[(xx(2)-.04)/w,.015,(3*pw+2*gx+.08)/w,.065], ...
+% The shared label belongs to the retention and repeatability panels only.
+annotation(f,"textbox",[retX/w .015 (w-right-retX)/w .17/h], ...
     "String","Frequency (Hz)","EdgeColor","none","HorizontalAlignment","center", ...
     "VerticalAlignment","middle","FontSize",8,"Margin",0);
-lg=legend(ax(2,1),lh,["Inclusion","Interface","Background","Retained","Rejected valid"], ...
+lg=legend(ax(2),lh,["Inclusion","Interface","Background","Retained","Rejected"], ...
     "Orientation","horizontal","NumColumns",5,"Box","off","FontSize",7);
 lg.Units="inches";
 if isprop(lg,"ItemTokenSize"),lg.ItemTokenSize=[12 8];end
 reqml.viz.applyFigureStyle(f,t);
-for m=1:2
-    for j=1:4
-        a=ax(m,j);a.FontSize=7;a.LineWidth=.55;grid(a,"off");box(a,"on");
-        if j<=2
-            ytickformat(a,"%.0f");
-        else
-            % Set this after styling: no ticks or labels on the shared-y panels.
-            yticks(a,[]);yticklabels(a,[]);
-        end
-        if j==1,xtickformat(a,"%.0f");end
-        a.XLabel.FontSize=8;a.YLabel.FontSize=8;
-    end
+headers=["(a) Spatial zones","(b) Retention","(c) Inclusion","(d) Interface","(e) Background"];
+for j=1:5
+    a=ax(j);a.FontSize=6.5;a.LineWidth=.55;grid(a,"off");box(a,"on");
+    title(a,headers(j),"FontWeight","normal","FontSize",7.5);
+    if j<=3,ytickformat(a,"%.0f");end
+    if j<=2,xtickformat(a,"%.0f");end
+    xtickangle(a,0);
+    a.XLabel.FontSize=7.5;a.YLabel.FontSize=7.5;
 end
 drawnow;
-lp=lg.Position;lg.Position=[(w-lp(3))/2,h-.12-lp(4),lp(3),lp(4)];
-for m=1:2
-    for j=1:4,ax(m,j).Position=pos{m,j};end
-end
+lp=lg.Position;lg.Position=[(w-lp(3))/2,h-.06-lp(4),lp(3),lp(4)];
+for j=1:5,ax(j).Position=pos{j};end
 drawnow;
 for fmt=o.Formats
     fprintf("Exporting experimental_quality_compact.%s at %g dpi...\n",fmt,o.ResolutionDPI);
@@ -323,7 +326,7 @@ for j=1:4
 end
 xticks(ax,1:4);xticklabels(ax,string(freq));xlim(ax,[.5 4.5]);ylim(ax,lim);
 xlabel(ax,"Frequency (Hz)");grid(ax,"off");
-if showLegend,legend(ax,h,["Retained","Rejected valid"],"Location","best","Box","off","FontSize",6.5);end
+if showLegend,legend(ax,h,["Retained","Rejected"],"Location","best","Box","off","FontSize",6.5);end
 end
 function s=upperFirst(s)
 s=upper(extractBefore(s,2))+extractAfter(s,1);
