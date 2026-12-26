@@ -1,7 +1,8 @@
-function T=paper_experimental_quantile_stats(A,fixed,names,bounds)
+function [T,centers]=paper_experimental_quantile_stats(A,fixed,names,bounds)
 %PAPER_EXPERIMENTAL_QUANTILE_STATS Compare saved q values before masking.
 % Each ROI uses the same valid patch centers for all REQ methods.
 % Empty support is explicit. No tolerance for "similarity" is assumed.
+% Return map indices so angular analyses use this exact support.
 names=string(names(:));
 assert(isequal(size(bounds),[numel(names) 4])&&all(isfinite(bounds),"all")&& ...
     all(bounds(:,1)<bounds(:,2)&bounds(:,3)<bounds(:,4)),"Invalid ROI bounds.");
@@ -22,6 +23,7 @@ end
 assert(all(isfinite(v)&v>=0&v<=1)&&abs(v(2)-mean(v([1 3])))<1e-12, ...
     "paper:Theory","Inconsistent fixed REQ quantiles.");
 n=numel(names);
+centers=cell(n,1);
 T=table(names,zeros(n,1),zeros(n,1),'VariableNames',["roi","n_centers","n_common"]);
 T.q_directional=repmat(v(1),n,1);
 T.q_intermediate=repmat(v(2),n,1);
@@ -33,7 +35,8 @@ stats=nan(n,numel(cols));
 for i=1:n
     b=bounds(i,:);
     in=X>=b(1)&X<=b(2)&Z>=b(3)&Z<=b(4);
-    y=q(in&ok);y=y(:);
+    centers{i}=find(in&ok);
+    y=q(centers{i});y=y(:);
     T.n_centers(i)=nnz(in);T.n_common(i)=numel(y);
     if isempty(y),continue;end
     d=abs(y-v);

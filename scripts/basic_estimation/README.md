@@ -189,3 +189,36 @@ in the SWS panel order and two tables.
 
 The bars show spatial quartiles. The comparisons are descriptive and do
 not impose an equivalence threshold or assign a propagation regime.
+
+### Angular spectra on the same pre-mask patches
+
+```matlab
+Q = run_paper_experimental_quantiles(Mode="run",IncludeAngular=true,Visible=true);
+disp(Q.AngularByConfiguration(:,["geometry","roi","frequency_hz", ...
+    "delta_H_theta","delta_A1","delta_A2","delta_A4","delta_median"]))
+disp(Q.output_directory)
+```
+
+IncludeAngular defaults to false for the original quantile-only workflow.
+With this option, the saved Adaptive REQ patch table is mapped by map_iz
+and map_ix and checked against the saved quantile predictions. Angular
+features and quantiles use exactly the same common valid centers. Missing
+predictors or mismatched maps stop the analysis. No inference is repeated.
+
+- experimental_angular_quantiles.pdf and .png show angular entropy, circular
+  moment magnitudes of orders 1, 2 and 4, and predicted quantile. Columns
+  follow the SWS panels. Points and bars show medians and spatial 25th–75th
+  percentiles. The two series are offset slightly for visibility only.
+- angular_by_roi.csv contains counts and quartiles for each acquisition,
+  frequency and ROI. Empty ROIs have zero common centers and NaN summaries.
+- angular_by_configuration.csv contains matched medians and differences.
+  Column suffixes 1 and 2 identify directional-like and diffuse-like
+  excitation, respectively. Each delta is median 2 minus median 1.
+  delta_median refers to the adaptive quantile.
+- angular_patches.csv contains coordinates (mm), indices, q_hat and all four
+  descriptors per included patch, for inspection of the full distributions.
+
+Larger H_theta indicates more dispersed in-plane angular power. A1 measures
+directional imbalance. Opposing waves can have small A1 and large A2.
+The measurements do not establish isotropy in three dimensions. Overlapping
+patches within an acquisition are spatially correlated.

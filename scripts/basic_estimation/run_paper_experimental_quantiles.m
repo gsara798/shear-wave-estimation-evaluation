@@ -6,6 +6,8 @@ arguments
     o.OutputRoot (1,1) string = ""
     o.CodeRoot (1,1) string = ""
     o.Mode (1,1) string {mustBeMember(o.Mode,["plan","run"])} = "plan"
+    % Include angular distributions for the identical pre-mask centers.
+    o.IncludeAngular (1,1) logical = false
     o.Visible (1,1) logical = false
     o.Formats (1,:) string = ["png","pdf"]
 end
@@ -34,7 +36,7 @@ assert(isscalar(C.M_values)&&~isempty(o.Formats)&&all(ismember(o.Formats,["png",
 old=path;guard=onCleanup(@()path(old)); %#ok<NASGU>
 addpath(fullfile(C.code_root,"src"),"-begin");
 theme=reqml.viz.figureTheme(FontSizePt=8,ResolutionDPI=300);
-T=table();
+T=table();angular=table();patches=table();
 for g=geoms
     for cfg=configs
         c=cases(cases.geometry==g&cases.configuration==cfg,:);
@@ -50,15 +52,25 @@ for g=geoms
                 maps.(key)=struct("x_mm",R.x_mm,"z_mm",R.z_mm,"valid_mask",R.valid_mask);
                 if key=="adaptive_req"
                     maps.(key).q_map=R.q_map;
+                    if o.IncludeAngular
+                        maps.(key).patch_examples=R.patch_examples;
+                        maps.(key).patch_predictions=R.patch_predictions;
+                    end
                 else
                     maps.(key).metadata.fixed_quantile=R.metadata.fixed_quantile;
                 end
                 clear R
             end
-            Q=paper_experimental_quantile_stats(maps.adaptive_req,maps,c.roi_names{1},c.roi_bounds_mm{1});
+            [Q,centers]=paper_experimental_quantile_stats(maps.adaptive_req,maps,c.roi_names{1},c.roi_bounds_mm{1});
             meta=c(:,["case_id","geometry","configuration"]);
             meta.frequency_hz=hz;meta.M=C.M_values;meta.step_pixels=C.step_pixels;
-            T=[T;[repmat(meta,height(Q),1),Q]]; %#ok<AGROW>
+            labels=repmat(meta,height(Q),1);
+            T=[T;[labels,Q]]; %#ok<AGROW>
+            if o.IncludeAngular
+                [U,V]=paper_experimental_angular_stats(maps.adaptive_req,Q,centers);
+                angular=[angular;[labels,U]]; %#ok<AGROW>
+                patches=[patches;[repmat(meta,height(V),1),V]]; %#ok<AGROW>
+            end
         end
     end
 end
@@ -80,6 +92,25 @@ mkdir(out);
 writetable(T,fullfile(out,"quantiles_by_roi.csv"));
 writetable(P,fullfile(out,"quantiles_by_configuration.csv"));
 writetable(J,fullfile(out,"inputs.csv"));
+if o.IncludeAngular
+    % Same rows and ordering as T, including ROIs with zero valid centers.
+    L=angular(angular.configuration==configs(1),:);
+    H=angular(angular.configuration==configs(2),:);
+    assert(isequal(L(:,keys),D(:,keys))&&isequal(H(:,keys),F(:,keys)));
+    B=P;
+    B.n_common_1=L.n_common;B.n_common_2=H.n_common;
+    descriptors=paper_experimental_angular_descriptors();
+    for name=descriptors
+        a=L.(name+"_median");b=H.(name+"_median");
+        B.(name+"_1")=a;B.(name+"_2")=b;
+        B.("delta_"+name)=b-a;
+    end
+    writetable(angular,fullfile(out,"angular_by_roi.csv"));
+    writetable(B,fullfile(out,"angular_by_configuration.csv"));
+    writetable(patches,fullfile(out,"angular_patches.csv"));
+    S.AngularByROI=angular;S.AngularByConfiguration=B;S.AngularPatches=patches;
+    paper_experimental_angular_panel(angular,configs,theme,o,out);
+end
 drawPanels(T,reg,geoms,configs,theme,o,out);
 S.status="completed";S.ByROI=T;S.ByConfiguration=P;S.output_directory=out;
 fprintf("Experimental quantile comparison: %s\n",out);
