@@ -154,7 +154,7 @@ for geom=["bilayer","inclusion"]
                 hh(m)=curve(ax,W,colors(m,:),style,mark);
             end
             axesStyle(ax,lim);
-            exc=["Directional-like","Diffuse-like"];title(ax,exc(i)+" - "+upperFirst(rois(j)),"FontWeight","normal");
+            exc=["Directional-like","Diffuse-like"];title(ax,exc(i)+" - "+paper_roi_label(rois(j)),"FontWeight","normal");
             if i==1&&j==1,legend(ax,hh,labels,"Location","best","Box","off","FontSize",6.5);end
         end
     end
@@ -188,7 +188,7 @@ for i=1:2
                 ll(p)=labels(idx)+" ("+selected.configuration(k)+")";
             end
         end
-        axesStyle(ax,lim);title(ax,upperFirst(geom)+" - "+upperFirst(rois(j)),"FontWeight","normal");
+        axesStyle(ax,lim);title(ax,upperFirst(geom)+" - "+paper_roi_label(rois(j)),"FontWeight","normal");
         xlabel(ax,"");if i==1,xticklabels(ax,[]);end
         if j==2,ylabel(ax,"");yticklabels(ax,[]);end
         if i==1&&j==1

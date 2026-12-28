@@ -71,8 +71,7 @@ for withSD=[true false]
                     yticklabels(ax,[]);
                 end
                 if row==1
-                    titleLabel=upper(extractBefore(rois(j),2))+extractAfter(rois(j),1);
-                    if rois(j)=="hard",titleLabel="Stiff";end
+                    titleLabel=paper_roi_label(rois(j));
                     title(ax,titleLabel,"FontWeight","normal","FontSize",8.5);
                 end
             end

@@ -144,7 +144,7 @@ for i=1:numel(configs)
             set(h(m),"Color",colors(m,:),"LineWidth",1,"MarkerSize",3);
         end
         set(a,"FontSize",8,"Box","on","XTick",freq);
-        if i==1,title(a,{char(panels.geometry(j));char(panels.roi(j))},"FontWeight","normal");end
+        if i==1,title(a,{char(panels.geometry(j));char(paper_roi_label(panels.roi(j)))},"FontWeight","normal");end
         if j==1,ylabel(a,{char(configs(i));'Quantile'});end
         if i==numel(configs),xlabel(a,"Frequency (Hz)");end
         if i==1&&j==1

@@ -42,7 +42,7 @@ for m=1:numel(names)
             "Box","on","XTick",freq,"YLim",limits,"XLim",[min(freq)-gap/3 max(freq)+gap/3]);
         ytickformat(a,"%.2f");
         if m==1
-            heading=panels.geometry(j)+" / "+panels.roi(j);
+            heading=panels.geometry(j)+" / "+paper_roi_label(panels.roi(j));
             title(a,heading,"FontWeight","normal","FontSize",t.style.font_size_pt);
         end
         if j==1

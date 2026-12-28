@@ -12,7 +12,7 @@ arguments
     o.Frequency (1,1) double {mustBeMember(o.Frequency,[300 400 500 600])} = 400
     o.SwsColorLimits (1,2) double = [1 4]
     o.Formats (1,:) string = ["png","pdf"]
-    o.ResolutionDPI (1,1) double {mustBeInteger,mustBePositive} = 300
+    o.ResolutionDPI double = [] % shared print default
     o.IncludeIndividual (1,1) logical = true
     o.IncludeIntermediate (1,1) logical = true
     o.PanelMode (1,1) string {mustBeMember(o.PanelMode,["all","full","directional","diffuse"])} = "all"
@@ -50,7 +50,8 @@ headers{names=="adaptive_req_masked"}=["Adaptive REQ";"+ QM"];
 nCols=numel(names);nRows=height(cases);nMethods=numel(C.estimators);
 rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
     ["Inclusion";"Directional-like"],["Inclusion";"Diffuse-like"]};
-t=reqml.viz.figureTheme(FontSizePt=7,ResolutionDPI=o.ResolutionDPI);
+t=reqml.viz.paperMapTheme(ResolutionDPI=o.ResolutionDPI);
+o.ResolutionDPI=t.figure.resolution_dpi;
 D=cell(nRows,nCols);A=table();xl=[Inf -Inf];zl=xl;
 for r=1:nRows
     C.experiment_root=fullfile(o.DataRoot,dates(r),folders(r));
@@ -172,7 +173,7 @@ if o.IncludeIndividual
             a=axes(fig,"Position",[.19 .17 .77 .79]);
             drawPanel(a,D{r,k},D{r,1},k,bounds{r},px{r,k},pz{r,k},t,o);
             xlabel(a,"x (mm)");ylabel(a,"z (mm)");
-            reqml.viz.applyFigureStyle(fig,t);
+            reqml.viz.applyPaperMapStyle(fig,a,t);
             reqml.viz.exportFigure(fig,fullfile(out,ids(r)+"_"+names(k)), ...
                 Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
             clear cl
@@ -201,7 +202,7 @@ for i=1:n
             % Align column headings independently of the individual map heights.
             annotation(f,"textbox",[(xpos(k)-.025)/w,(h-top+.015)/h,(aw+.05)/w,(top-.02)/h], ...
                 "String",headers{k},"EdgeColor","none","HorizontalAlignment","center", ...
-                "VerticalAlignment","bottom","FontSize",7,"Margin",0,"Interpreter","none");
+                "VerticalAlignment","bottom","FontSize",t.style.label_size_pt,"FontWeight","normal","Margin",0,"Interpreter","none");
         end
         if k>1,yticks(ax(i,k),[]);end
         if i<n,xticklabels(ax(i,k),[]);end
@@ -209,17 +210,15 @@ for i=1:n
             % Single-configuration figures identify the regime in the caption.
             label=rowNames{r};
             if n==2,label=label(1);end
-            ylabel(ax(i,k),[label;"z (mm)"],"FontSize",7);
+            ylabel(ax(i,k),[label;"z (mm)"]);
         end
-        if i==n&&k==1,xlabel(ax(i,k),"x (mm)","FontSize",7);end
+        if i==n&&k==1,xlabel(ax(i,k),"x (mm)");end
     end
 end
-reqml.viz.applyFigureStyle(f,t);
-for a=ax(:)',a.LineWidth=.45;a.FontSize=6.5;end
 cb=colorbar(ax(n,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.38,aw-.08,.065];
-cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";cb.FontSize=6;cb.Label.FontSize=7;
+cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";
 cb=colorbar(ax(n,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
-cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";cb.FontSize=6;cb.Label.FontSize=7;
+cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";
 % Center the shared SWS colorbar over the interior of the SWS columns.
 cb=colorbar(ax(n,nCols),"southoutside");cb.Units="inches";
 cb.Position=[xpos(4),.38,xpos(nCols-1)+aw-xpos(4),.065];
@@ -230,7 +229,8 @@ if numel(ticks)<2
 end
 if numel(ticks)>9,ticks=ticks(1:2:end);end
 cb.Ticks=ticks;cb.TickLabels=compose("%.1f",ticks);
-cb.Label.String="SWS (m/s)";cb.FontSize=7;cb.Label.FontSize=7;
+cb.Label.String="SWS (m/s)";
+reqml.viz.applyPaperMapStyle(f,ax,t);
 drawnow;for i=1:n,for k=1:nCols,ax(i,k).Position=pos{i,k};end,end
 drawnow;
 reqml.viz.exportFigure(f,stem, ...
