@@ -110,7 +110,8 @@ mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
 % excitation configurations. The underlying images retain their native grids.
 % Preserve separate bilayer and inclusion depths and physical aspect ratios.
 px=cell(nRows,nCols);pz=cell(nRows,nCols);E=table();
-left=.90;right=.12;bottom=.78;top=.38;gy=o.VerticalGapIn;w=t.figure.double_column_width_in;
+% Match the k-Wave map margins. Keep room for the x label above the scales.
+left=.58;right=.10;bottom=.90;top=.38;gy=o.VerticalGapIn;w=t.figure.double_column_width_in;
 gx=o.HorizontalGapIn*ones(1,nCols-1);aw=(w-left-right-sum(gx))/nCols;
 assert(aw>0,"Horizontal gap leaves no space for panels.");
 xpos=left+[0 cumsum(aw+gx)];
@@ -157,7 +158,7 @@ for mode=modes
     end
     fprintf("Exporting %s (%d columns)...\n",stem,nCols);drawnow;
     exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o, ...
-        xpos,aw,left,right,bottom,top,gy,w,fullfile(out,stem));
+        xpos,aw,bottom,top,gy,w,fullfile(out,stem));
     figures=[figures;table(mode,stem,strjoin(ids(rows),","), ...
         'VariableNames',["panel_mode","file_stem","case_ids"])]; %#ok<AGROW>
 end
@@ -183,20 +184,20 @@ end
 F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"GeometryLimitsMm",geometryLimits,"Figures",figures,"options",o);
 disp(A);disp(figures);fprintf("Experimental maps: %s\n",out);
 end
-function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,left,right,bottom,top,gy,w,stem)
+function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,bottom,top,gy,w,stem)
 % Each selected row retains exactly the physical scale used in the full figure.
 % Left/right margins are encoded in xpos and aw.
 n=numel(rows);nCols=size(D,2);rowH=max(ah(rows,:),[],2);
 h=bottom+sum(rowH)+(n-1)*gy+top;
 f=figure("Visible","off","Color","w","Units","inches","Position",[1 1 w h]);
 clean=onCleanup(@()close(f)); %#ok<NASGU>
-ax=gobjects(n,nCols);pos=cell(n,nCols);
+ax=gobjects(n,nCols);
 for i=1:n
     r=rows(i);
     for k=1:nCols
         rowBottom=bottom+sum(rowH(i+1:end))+(n-i)*gy;
-        pos{i,k}=[xpos(k),rowBottom+(rowH(i)-ah(r,k))/2,aw,ah(r,k)];
-        ax(i,k)=axes(f,"Units","inches","Position",pos{i,k},"PositionConstraint","innerposition");
+        panelPos=[xpos(k),rowBottom+(rowH(i)-ah(r,k))/2,aw,ah(r,k)];
+        ax(i,k)=axes(f,"Units","inches","Position",panelPos,"PositionConstraint","innerposition");
         drawPanel(ax(i,k),D{r,k},D{r,1},k,bounds{r},px{r,k},pz{r,k},t,o);
         if i==1
             % Align column headings independently of the individual map heights.
@@ -215,26 +216,46 @@ for i=1:n
         if i==n&&k==1,xlabel(ax(i,k),"x (mm)");end
     end
 end
-cb=colorbar(ax(n,1),"southoutside");cb.Units="inches";cb.Position=[xpos(1)+.04,.38,aw-.08,.065];
-cb.Ticks=o.BmodeRangeDB;cb.TickLabels=compose("%.0f",cb.Ticks);cb.Label.String="B-mode (dB)";
-cb=colorbar(ax(n,2),"southoutside");cb.Units="inches";cb.Position=[xpos(2)+.04,.38,aw-.08,.065];
-cb.Ticks=[-1 0 1];cb.TickLabels=compose("%.1f",cb.Ticks);cb.Label.String="Norm. Re(U)";
-% Center the shared SWS colorbar over the interior of the SWS columns.
-cb=colorbar(ax(n,nCols),"southoutside");cb.Units="inches";
-cb.Position=[xpos(4),.38,xpos(nCols-1)+aw-xpos(4),.065];
+% Short scales need clearance between the B-mode and wavefield endpoints.
+% Use the same vertical placement as the k-Wave maps (dimensions in inches).
+barY=.48;barH=.065;inset=t.style.font_size_pt/72/2;
+barWidth=aw-2*inset;
+assert(barWidth>0,"Horizontal gap leaves no space for the color scales.");
+bars=gobjects(3,1);
+bars(1)=mapScale(f,ax(n,1),[xpos(1)+inset barY barWidth barH], ...
+    o.BmodeRangeDB,"%.0f","B-mode (dB)");
+bars(2)=mapScale(f,ax(n,2),[xpos(2)+inset barY barWidth barH], ...
+    [-1 0 1],"%.1f","Norm. Re(U)");
 % Use exact decimal tick locations rather than rounded labels for 1.75, 3.25, etc.
 ticks=ceil(2*o.SwsColorLimits(1))/2:.5:floor(2*o.SwsColorLimits(2))/2;
 if numel(ticks)<2
     ticks=ceil(10*o.SwsColorLimits(1))/10:.1:floor(10*o.SwsColorLimits(2))/10;
 end
 if numel(ticks)>9,ticks=ticks(1:2:end);end
-cb.Ticks=ticks;cb.TickLabels=compose("%.1f",ticks);
-cb.Label.String="SWS (m/s)";
-reqml.viz.applyPaperMapStyle(f,ax,t);
-drawnow;for i=1:n,for k=1:nCols,ax(i,k).Position=pos{i,k};end,end
+span=xpos(nCols-1)+aw-xpos(4);
+bars(3)=mapScale(f,ax(n,nCols),[xpos(4) barY span barH], ...
+    ticks,"%.1f","SWS (m/s)");
+reqml.viz.applyPaperMapStyle(f,[ax(:);bars],t);
 drawnow;
 reqml.viz.exportFigure(f,stem, ...
     Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
+end
+
+function a=mapScale(f,source,pos,values,fmt,caption)
+% An axes-based color scale keeps ticks horizontal during raster export.
+% Sample the source colormap at bin centers so both ends match its CLim.
+limits=clim(source);
+cm=colormap(source);
+count=size(cm,1);
+halfBin=diff(limits)/(2*count);
+centers=limits+[halfBin -halfBin];
+a=axes(f,"Units","inches","Position",pos,"PositionConstraint","innerposition");
+image(a,centers,[0 1],repmat(1:count,2,1),"CDataMapping","direct");
+colormap(a,cm);
+set(a,"XLim",limits,"YLim",[0 1],"YTick",[],"Box","on", ...
+    "XTick",values,"XTickLabel",compose(fmt,values),"XTickLabelRotation",0, ...
+    "TickLength",[0 0],"Layer","top");
+xlabel(a,caption,"Interpreter","none");
 end
 
 function drawPanel(ax,D,B,k,bounds,xl,zl,t,o)
@@ -270,6 +291,7 @@ pbaspect(ax,[diff(xl) diff(zl) 1]);box(ax,"on");grid(ax,"off");
 xticks(ax,ceil(xl(1)/10)*10:10:floor(xl(2)/10)*10);
 yticks(ax,ceil(zl(1)/10)*10:10:floor(zl(2)/10)*10);
 xtickformat(ax,"%.0f");ytickformat(ax,"%.0f");
+ax.XTickLabelRotation=0;ax.YTickLabelRotation=0;
 hold(ax,"off");
 end
 
