@@ -3,6 +3,8 @@ function F=run_paper_experimental_maps(o)
 % B-mode and harmonic displacement use their native physical axes. No inference,
 % interpolation, filtering or change to the frozen mask. ROI outlines on B-mode only.
 % Default exports full, directional-like-only and diffuse-like-only layouts.
+% The directional PDF keeps axes, text and ROI outlines as vectors. Set
+% HybridPDF=false to reproduce the previous raster PDF for comparison.
 % All layouts use the same physical lateral limits, independent geometry depths
 % and identical color scales. The shared x axis is labeled only on the last row.
 arguments
@@ -13,6 +15,7 @@ arguments
     o.SwsColorLimits (1,2) double = [1 4]
     o.Formats (1,:) string = ["png","pdf"]
     o.ResolutionDPI double = [] % shared print default
+    o.HybridPDF (1,1) logical = true
     o.IncludeIndividual (1,1) logical = true
     o.IncludeIntermediate (1,1) logical = true
     o.PanelMode (1,1) string {mustBeMember(o.PanelMode,["all","full","directional","diffuse"])} = "all"
@@ -158,7 +161,7 @@ for mode=modes
     end
     fprintf("Exporting %s (%d columns)...\n",stem,nCols);drawnow;
     exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o, ...
-        xpos,aw,bottom,top,gy,w,fullfile(out,stem));
+        xpos,aw,bottom,top,gy,w,fullfile(out,stem),o.HybridPDF && mode=="directional");
     figures=[figures;table(mode,stem,strjoin(ids(rows),","), ...
         'VariableNames',["panel_mode","file_stem","case_ids"])]; %#ok<AGROW>
 end
@@ -184,7 +187,7 @@ end
 F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"GeometryLimitsMm",geometryLimits,"Figures",figures,"options",o);
 disp(A);disp(figures);fprintf("Experimental maps: %s\n",out);
 end
-function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,bottom,top,gy,w,stem)
+function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,bottom,top,gy,w,stem,hybridPDF)
 % Each selected row retains exactly the physical scale used in the full figure.
 % Left/right margins are encoded in xpos and aw.
 n=numel(rows);nCols=size(D,2);rowH=max(ah(rows,:),[],2);
@@ -237,8 +240,58 @@ bars(3)=mapScale(f,ax(n,nCols),[xpos(4) barY span barH], ...
     ticks,"%.1f","SWS (m/s)");
 reqml.viz.applyPaperMapStyle(f,[ax(:);bars],t);
 drawnow;
-reqml.viz.exportFigure(f,stem, ...
-    Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
+if ~hybridPDF || ~any(o.Formats=="pdf")
+    reqml.viz.exportFigure(f,stem, ...
+        Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
+    return
+end
+
+% Keep the native PNG as a visual reference before preparing the PDF.
+if any(o.Formats=="png")
+    reqml.viz.exportFigure(f,stem,Formats="png",ResolutionDPI=o.ResolutionDPI);
+end
+% B-mode in column 1 is already opaque. Its ROI rectangles stay vector.
+% Composite only image layers with AlphaData, never the axes or labels.
+for i=1:n
+    for k=2:nCols
+        flattenMapLayers(ax(i,k),o.ResolutionDPI);
+    end
+end
+drawnow;
+reqml.viz.exportFigure(f,stem,Formats="pdf",PdfContentType="vector");
+end
+
+function flattenMapLayers(ax,dpi)
+% Render at the panel's physical size. MATLAB handles each layer's native
+% XData, YData and alpha mask, including gaps where only B-mode is visible.
+layers=ax.Children;
+layers=layers(isgraphics(layers,"image"));
+assert(~isempty(layers),"Missing experimental map layer.");
+sz=ax.Position(3:4); % exportLayout uses inches
+canvas=figure("Visible","off","Color",ax.Color,"PaperUnits","inches", ...
+    "PaperPosition",[0 0 sz],"PaperPositionMode","manual");
+cleanup=onCleanup(@()close(canvas)); %#ok<NASGU>
+viewAx=axes(canvas,"Units","normalized","Position",[0 0 1 1], ...
+    "PositionConstraint","innerposition","Visible","off","Color",ax.Color, ...
+    "XLim",ax.XLim,"YLim",ax.YLim,"YDir",ax.YDir,"CLim",ax.CLim);
+colormap(viewAx,colormap(ax));
+% Children are listed front to back. Draw the background first.
+for j=numel(layers):-1:1
+    copyobj(layers(j),viewAx);
+end
+drawnow;
+rgb=print(canvas,"-RGBImage",sprintf("-r%d",dpi));
+assert(size(rgb,3)==3 && size(rgb,1)>1 && size(rgb,2)>1, ...
+    "Could not render the experimental map as RGB.");
+
+% Image coordinates refer to pixel centers. Align the outer pixel edges
+% with the original physical limits and leave the axis decorations intact.
+x=ax.XLim;z=ax.YLim;
+xc=x+[1 -1]*diff(x)/(2*size(rgb,2));
+zc=z+[1 -1]*diff(z)/(2*size(rgb,1));
+if ax.YDir=="normal",zc=fliplr(zc);end
+delete(layers);
+image("Parent",ax,"XData",xc,"YData",zc,"CData",rgb);
 end
 
 function a=mapScale(f,source,pos,values,fmt,caption)
