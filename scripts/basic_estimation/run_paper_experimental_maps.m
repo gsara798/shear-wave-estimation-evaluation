@@ -3,7 +3,7 @@ function F=run_paper_experimental_maps(o)
 % B-mode and harmonic displacement use their native physical axes. No inference,
 % interpolation, filtering or change to the frozen mask. ROI outlines on B-mode only.
 % Default exports full, directional-like-only and diffuse-like-only layouts.
-% The directional PDF keeps axes, text and ROI outlines as vectors. Set
+% Layout PDFs keep axes, text and ROI outlines as vectors. Set
 % HybridPDF=false to reproduce the previous raster PDF for comparison.
 % All layouts use the same physical lateral limits, independent geometry depths
 % and identical color scales. The shared x axis is labeled only on the last row.
@@ -20,7 +20,7 @@ arguments
     o.IncludeIntermediate (1,1) logical = true
     o.PanelMode (1,1) string {mustBeMember(o.PanelMode,["all","full","directional","diffuse"])} = "all"
     % Physical gaps in inches; no changes to native image coordinates.
-    o.HorizontalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .060
+    o.HorizontalGapIn double = [] % default from the shared theme
     o.VerticalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .065
     o.ShowBmodeOverlay (1,1) logical = true
     o.BmodeRangeDB (1,2) double = [-60 0]
@@ -44,17 +44,35 @@ methods=methods(ismember(methods.name,[C.estimators "adaptive_req_masked"]),:);
 C.estimators=methods.name(methods.inference)';
 
 cases=paper_experimental_cases();
-cases=cases([3 4 1 2],:); % bilayer rows first
+[geometries,configurations]=paper_experimental_panel_order();
+[okG,gIdx]=ismember(cases.geometry,geometries);
+[okC,cIdx]=ismember(cases.configuration,configurations);
+assert(height(cases)==numel(geometries)*numel(configurations) && ...
+    all(okG & okC) && height(unique(cases(:,["geometry","configuration"])))==height(cases), ...
+    "Unexpected or duplicate geometry/configuration.");
+[~,order]=sortrows([gIdx cIdx]);
+cases=cases(order,:);gIdx=gIdx(order);
 ids=cases.case_id';dates=cases.date_folder';folders=cases.experiment_folder';
 bounds=cases.roi_bounds_mm;
 names=["bmode","wavefield",methods.name'];
 headers=[{"B-mode","Wavefield"},cellstr(methods.map_label')];
-headers{names=="adaptive_req_masked"}="+ QM";
+% Shorten a derived map label only when it follows its base estimator.
+for j=2:numel(headers)
+    label=string(headers{j});previous=string(headers{j-1});
+    if startsWith(label,previous+" + ")
+        headers{j}=strip(extractAfter(label,strlength(previous)));
+    end
+end
 nCols=numel(names);nRows=height(cases);nMethods=numel(C.estimators);
-rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
-    ["Inclusion";"Directional-like"],["Inclusion";"Diffuse-like"]};
+rowNames=cell(1,nRows);
+for r=1:nRows
+    label=char(cases.geometry(r));label(1)=upper(label(1));
+    rowNames{r}=[string(label);cases.configuration(r)];
+end
 t=reqml.viz.paperMapTheme(ResolutionDPI=o.ResolutionDPI);
 o.ResolutionDPI=t.figure.resolution_dpi;
+if isempty(o.HorizontalGapIn),o.HorizontalGapIn=t.figure.horizontal_gap_in;end
+validateattributes(o.HorizontalGapIn,{'double'},{'scalar','nonnegative','finite'});
 D=cell(nRows,nCols);A=table();xl=[Inf -Inf];zl=xl;
 for r=1:nRows
     C.experiment_root=fullfile(o.DataRoot,dates(r),folders(r));
@@ -118,9 +136,10 @@ left=.58;right=.10;bottom=.90;top=.26;gy=o.VerticalGapIn;w=t.figure.double_colum
 gx=o.HorizontalGapIn*ones(1,nCols-1);aw=(w-left-right-sum(gx))/nCols;
 assert(aw>0,"Horizontal gap leaves no space for panels.");
 xpos=left+[0 cumsum(aw+gx)];
-ah=zeros(nRows,nCols);geometryLimits=zeros(2,4);
-for g=1:2
-    rows=2*g-1:2*g;
+ah=zeros(nRows,nCols);geometryLimits=zeros(numel(geometries),4);
+for g=1:numel(geometries)
+    rows=find(gIdx==g)';
+    assert(~isempty(rows),"Missing acquisition for %s.",geometries(g));
     columns=1:nCols;if ~o.UseMapExtentForOverlay,columns=1;end
     limits=[Inf -Inf Inf -Inf];
     for r=rows
@@ -135,9 +154,9 @@ end
 % Common lateral limits and physical scale across both geometries;
 % retain independent depth limits. No resampling or stretching.
 commonX=[min(geometryLimits(:,1)) max(geometryLimits(:,2))];
-geometryLimits(:,1:2)=repmat(commonX,2,1);
+geometryLimits(:,1:2)=repmat(commonX,numel(geometries),1);
 for r=1:nRows
-    g=ceil(r/2);
+    g=gIdx(r);
     for k=1:nCols
         px{r,k}=geometryLimits(g,1:2);pz{r,k}=geometryLimits(g,3:4);
         assert(diff(px{r,k})>0&&diff(pz{r,k})>0);
@@ -154,22 +173,25 @@ if o.PanelMode~="all",modes=o.PanelMode;end
 base="experimental_maps_"+string(o.Frequency)+"Hz";
 figures=table();
 for mode=modes
-    switch mode
-        case "full",rows=1:nRows;stem=base;
-        case "directional",rows=[1 3];stem=base+"_directional";
-        case "diffuse",rows=[2 4];stem=base+"_diffuse_like";
+    rows=1:nRows;stem=base;
+    if mode~="full"
+        rows=find(startsWith(lower(cases.configuration),mode+"-"))';
+        assert(~isempty(rows),"No acquisition for %s.",mode);
+        stem=base+"_"+mode;
+        if mode=="diffuse",stem=stem+"_like";end
     end
     fprintf("Exporting %s (%d columns)...\n",stem,nCols);drawnow;
     exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o, ...
-        xpos,aw,bottom,top,gy,w,fullfile(out,stem),o.HybridPDF && mode=="directional");
+        xpos,aw,bottom,top,gy,w,fullfile(out,stem));
     figures=[figures;table(mode,stem,strjoin(ids(rows),","), ...
         'VariableNames',["panel_mode","file_stem","case_ids"])]; %#ok<AGROW>
 end
 writetable(figures,fullfile(out,"figure_variants.csv"));
 if o.IncludeIndividual
     individualRows=1:nRows;
-    if o.PanelMode=="directional",individualRows=[1 3];end
-    if o.PanelMode=="diffuse",individualRows=[2 4];end
+    if ismember(o.PanelMode,["directional","diffuse"])
+        individualRows=find(startsWith(lower(cases.configuration),o.PanelMode+"-"))';
+    end
     for r=individualRows
         for k=1:nCols
             fig=figure("Visible","off","Color","w","Units","inches","Position",[1 1 2.1 2.1*diff(pz{r,k})/diff(px{r,k})+.4]);
@@ -187,7 +209,7 @@ end
 F=struct("output_directory",out,"Sources",A,"x_limits_mm",xl,"z_limits_mm",zl,"PanelExtents",E,"GeometryLimitsMm",geometryLimits,"Figures",figures,"options",o);
 disp(A);disp(figures);fprintf("Experimental maps: %s\n",out);
 end
-function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,bottom,top,gy,w,stem,hybridPDF)
+function exportLayout(D,bounds,px,pz,ah,rows,rowNames,headers,t,o,xpos,aw,bottom,top,gy,w,stem)
 % Each selected row retains exactly the physical scale used in the full figure.
 % Left/right margins are encoded in xpos and aw.
 n=numel(rows);nCols=size(D,2);rowH=max(ah(rows,:),[],2);
@@ -213,7 +235,7 @@ for i=1:n
         if k==1
             % Single-configuration figures identify the regime in the caption.
             label=rowNames{r};
-            if n==2,label=label(1);end
+            if n<numel(rowNames),label=label(1);end
             ylabel(ax(i,k),[label;"z (mm)"]);
         end
         if i==n&&k==1,xlabel(ax(i,k),"x (mm)");end
@@ -239,16 +261,11 @@ span=xpos(nCols-1)+aw-xpos(4);
 bars(3)=mapScale(f,ax(n,nCols),[xpos(4) barY span barH], ...
     ticks,"%.1f","SWS (m/s)");
 reqml.viz.applyPaperMapStyle(f,[ax(:);bars],t);
-reqml.viz.applyPaperTypography(f,[ax(:);bars]);
 drawnow;
-if ~hybridPDF || ~any(o.Formats=="pdf")
-    reqml.viz.exportFigure(f,stem, ...
-        Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
-    return
-end
-
-% Column 1 is opaque, with vector ROI rectangles.
-reqml.viz.exportHybridFigure(f,stem,ax(:,2:end),o.Formats,o.ResolutionDPI);
+% B-mode is opaque. Only the overlaid maps need compositing.
+pdf="image";if o.HybridPDF,pdf="vector";end
+reqml.viz.exportFigure(f,stem,Formats=o.Formats,ResolutionDPI=o.ResolutionDPI, ...
+    PdfContentType=pdf,CompositeAxes=ax(:,2:end));
 end
 
 function a=mapScale(f,source,pos,values,fmt,caption)

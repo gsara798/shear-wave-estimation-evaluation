@@ -12,6 +12,8 @@ arguments
     o.IncludeIntermediate (1,1) logical = true
     % Export only the compact all-method manuscript candidates and tables.
     o.PaperOnly (1,1) logical = false
+    % Separation as a fraction of the frequency figure width.
+    o.GroupGap double = [] % shared theme unless specified
 end
 cases=paper_experimental_cases();
 ids=cases.case_id';

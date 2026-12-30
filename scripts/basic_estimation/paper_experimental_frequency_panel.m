@@ -13,22 +13,29 @@ if numel(yt)<2,yt=linspace(lim(1),lim(2),3);end
 % Fixed physical figure size; one shared legend, individual frequency labels.
 paper=reqml.viz.paperMapTheme();
 width=theme.figure.double_column_width_in;figureHeight=3.35;
-left=.15;right=.018;smallGap=.018;groupGap=.065;
-w=(1-left-right-2*smallGap-groupGap)/4;
-xs=left+[0,w+smallGap,2*w+smallGap+groupGap,3*w+2*smallGap+groupGap];
+left=.15;right=.018;smallGap=.018;groupGap=paper.figure.group_gap;
+if isfield(o,"GroupGap") && ~isempty(o.GroupGap)
+    validateattributes(o.GroupGap,{'double'},{'scalar','nonnegative','finite'});
+    groupGap=o.GroupGap;
+end
+nGroups=numel(geometries);nRoi=numel(cases.roi_names{1});nCols=nGroups*nRoi;
+w=(1-left-right-nGroups*(nRoi-1)*smallGap-(nGroups-1)*groupGap)/nCols;
+assert(w>0,"GroupGap leaves no space for the frequency panels.");
+column=0:nCols-1;
+xs=left+column*(w+smallGap)+floor(column/nRoi)*(groupGap-smallGap);
 ys=[.58 .235];h=.285;
 paths=table();
 for withSD=[true false]
     vis="off";if o.Visible,vis="on";end
     f=figure("Units","inches","Position",[1 1 width figureHeight],"Color","w","Visible",vis);
     for row=1:2
-        for g=1:2
+        for g=1:nGroups
             caseRow=cases(cases.geometry==geometries(g)&cases.configuration==configurations(row),:);
             assert(height(caseRow)==1,"Unexpected paper case configuration.");
             rois=caseRow.roi_names{1};
-            assert(numel(rois)==2,"Expected two material ROIs.");
-            for j=1:2
-                col=2*(g-1)+j;
+            assert(numel(rois)==nRoi,"Expected two material ROIs.");
+            for j=1:nRoi
+                col=nRoi*(g-1)+j;
                 ax=axes(f,"Units","normalized","Position",[xs(col),ys(row),w,h]);
                 hold(ax,"on");
                 R=T(T.case_id==caseRow.case_id&T.roi==rois(j),:);
@@ -67,36 +74,36 @@ for withSD=[true false]
                 if row==1,xticklabels(ax,[]);end
                 if col==1
                     ylabel(ax,{char(configurations(row));'SWS (m/s)'}, ...
-                        "FontWeight","normal","FontSize",8);
+                        "FontWeight","normal");
                 else
                     yticklabels(ax,[]);
                 end
                 if row==1
                     titleLabel=paper_roi_label(rois(j));
-                    title(ax,titleLabel,"FontWeight","normal","FontSize",8.5);
+                    title(ax,titleLabel,"FontWeight","normal");
                 end
             end
         end
     end
     % Individual frequency labels on the lower row, with a clear gap below
     % the numeric tick labels. The material headings stay above the data.
-    for col=1:4
+    for col=1:nCols
         annotation(f,"textbox",[xs(col) .132 w .045],"String","Frequency (Hz)", ...
             "EdgeColor","none","HorizontalAlignment","center","VerticalAlignment","middle", ...
             "FontSize",paper.style.label_size_pt,"FontWeight","normal","Margin",0);
     end
     % Geometry labels identify the two manuscript panels below their axes.
-    groupLabels=["(a) Bilayer","(b) Inclusion"];
-    for g=1:2
-        groupLeft=xs(2*g-1);groupWidth=2*w+smallGap;
-        annotation(f,"textbox",[groupLeft .042 groupWidth .045],"String",groupLabels(g), ...
+    for g=1:nGroups
+        groupLeft=xs((g-1)*nRoi+1);groupWidth=nRoi*w+(nRoi-1)*smallGap;
+        label=char(geometries(g));label(1)=upper(label(1));
+        groupLabel=sprintf("(%c) %s",'a'+g-1,label);
+        annotation(f,"textbox",[groupLeft .042 groupWidth .045],"String",groupLabel, ...
             "EdgeColor","none","HorizontalAlignment","center","VerticalAlignment","middle", ...
             "FontSize",paper.style.label_size_pt,"FontWeight","normal","Margin",0);
     end
-    reqml.viz.applyFigureStyle(f,theme);
-    reqml.viz.applyPaperTypography(f,findall(f,"Type","axes"));
+    reqml.viz.applyFigureStyle(f,theme,Typography=paper.style);
     % Render a single vector-safe legend independently of the data axes.
-    drawHeaderLegend(f,methods,labels,colors,theme,width);
+    drawHeaderLegend(f,methods,labels,colors,paper,width);
     drawnow;
     stem="sws_frequency_comparison_2x4_means";if withSD,stem="sws_frequency_comparison_2x4_sd";end
     files=reqml.viz.exportFigure(f,fullfile(out,stem),Formats=o.Formats, ...
@@ -117,8 +124,7 @@ ax=axes(f,"Units","normalized","Position",legendPos,"XLim",[0 available], ...
     "YLim",[0 1],"Visible","off","Color","none");
 hold(ax,"on");
 n=numel(methods);txt=gobjects(1,n);labelWidths=zeros(1,n);
-paper=reqml.viz.paperMapTheme();
-fontSize=paper.style.legend_size_pt;keyWidth=18;keyGap=4;entryGap=9;
+fontSize=theme.style.legend_size_pt;keyWidth=18;keyGap=4;entryGap=9;
 for m=1:n
     txt(m)=text(ax,0,.5,labels(m),"FontName",theme.style.font_name, ...
         "FontSize",fontSize,"FontWeight","normal","Interpreter","none", ...

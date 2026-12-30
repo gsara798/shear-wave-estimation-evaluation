@@ -232,10 +232,9 @@ annotation(f,"textbox",[retX/w .015 (w-right-retX)/w .17/h], ...
     "String","Frequency (Hz)","EdgeColor","none","HorizontalAlignment","center", ...
     "VerticalAlignment","middle","FontSize",paper.style.label_size_pt,"Margin",0);
 lg=legend(ax(2),lh,["Inclusion","Interface","Background","Retained","Rejected"], ...
-    "Orientation","horizontal","NumColumns",5,"Box","off","FontSize",7);
+    "Orientation","horizontal","NumColumns",numel(lh),"Box","off","FontSize",paper.style.legend_size_pt);
 lg.Units="inches";
 if isprop(lg,"ItemTokenSize"),lg.ItemTokenSize=[12 8];end
-reqml.viz.applyFigureStyle(f,t);
 headers=["(a) Spatial zones","(b) Retention","(c) Inclusion","(d) Interface","(e) Background"];
 for j=1:5
     a=ax(j);a.LineWidth=.55;grid(a,"off");box(a,"on");
@@ -244,15 +243,15 @@ for j=1:5
     if j<=2,xtickformat(a,"%.0f");end
     xtickangle(a,0);
 end
-reqml.viz.applyPaperTypography(f,ax);
+reqml.viz.applyFigureStyle(f,t,Typography=paper.style);
 drawnow;
 lp=lg.Position;lg.Position=[(w-lp(3))/2,h-.06-lp(4),lp(3),lp(4)];
 for j=1:5,ax(j).Position=pos{j};end
 drawnow;
 % The anatomical panel is already opaque RGB. Preserve the contours,
 % retention curves, box charts and text as PDF graphics.
-reqml.viz.exportHybridFigure(f,fullfile(out,"experimental_quality_compact"), ...
-    gobjects(0,1),o.Formats,o.ResolutionDPI);
+reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
+    Formats=o.Formats,ResolutionDPI=o.ResolutionDPI,PdfContentType="vector");
 if ~o.GenerateDiagnosticFigures,return;end
 % A separate diagnostic, not a manuscript panel. Same full native axes
 % side by side, with and without the frozen geometry.
