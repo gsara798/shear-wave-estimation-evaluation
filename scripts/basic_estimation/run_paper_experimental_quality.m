@@ -195,7 +195,7 @@ w=t.figure.double_column_width_in;
 left=.43;right=.075;zoneW=1.02;retW=1.14;gx=.105;
 retX=left+zoneW+.49;boxX=retX+retW+.48;
 pw=(w-boxX-2*gx-right)/3;
-ph=1.24;bottom=.40;top=.56;h=bottom+ph+top;
+ph=1.24;bottom=.44;top=.56;h=bottom+ph+top;
 f=newFig(w,h);
 guard=onCleanup(@()close(f)); %#ok<NASGU>
 xx=[left retX boxX+(0:2)*(pw+gx)];
@@ -227,9 +227,10 @@ for j=1:3
     if j==1,ylabel(a,"Repeatability (dB)");else,yticks(a,[]);end
 end
 % The shared label belongs to the retention and repeatability panels only.
+paper=reqml.viz.paperMapTheme();
 annotation(f,"textbox",[retX/w .015 (w-right-retX)/w .17/h], ...
     "String","Frequency (Hz)","EdgeColor","none","HorizontalAlignment","center", ...
-    "VerticalAlignment","middle","FontSize",8,"Margin",0);
+    "VerticalAlignment","middle","FontSize",paper.style.label_size_pt,"Margin",0);
 lg=legend(ax(2),lh,["Inclusion","Interface","Background","Retained","Rejected"], ...
     "Orientation","horizontal","NumColumns",5,"Box","off","FontSize",7);
 lg.Units="inches";
@@ -237,22 +238,21 @@ if isprop(lg,"ItemTokenSize"),lg.ItemTokenSize=[12 8];end
 reqml.viz.applyFigureStyle(f,t);
 headers=["(a) Spatial zones","(b) Retention","(c) Inclusion","(d) Interface","(e) Background"];
 for j=1:5
-    a=ax(j);a.FontSize=6.5;a.LineWidth=.55;grid(a,"off");box(a,"on");
-    title(a,headers(j),"FontWeight","normal","FontSize",7.5);
+    a=ax(j);a.LineWidth=.55;grid(a,"off");box(a,"on");
+    title(a,headers(j),"FontWeight","normal");
     if j<=3,ytickformat(a,"%.0f");end
     if j<=2,xtickformat(a,"%.0f");end
     xtickangle(a,0);
-    a.XLabel.FontSize=7.5;a.YLabel.FontSize=7.5;
 end
+reqml.viz.applyPaperTypography(f,ax);
 drawnow;
 lp=lg.Position;lg.Position=[(w-lp(3))/2,h-.06-lp(4),lp(3),lp(4)];
 for j=1:5,ax(j).Position=pos{j};end
 drawnow;
-for fmt=o.Formats
-    fprintf("Exporting experimental_quality_compact.%s at %g dpi...\n",fmt,o.ResolutionDPI);
-    reqml.viz.exportFigure(f,fullfile(out,"experimental_quality_compact"), ...
-        Formats=fmt,ResolutionDPI=o.ResolutionDPI,PdfContentType="image");
-end
+% The anatomical panel is already opaque RGB. Preserve the contours,
+% retention curves, box charts and text as PDF graphics.
+reqml.viz.exportHybridFigure(f,fullfile(out,"experimental_quality_compact"), ...
+    gobjects(0,1),o.Formats,o.ResolutionDPI);
 if ~o.GenerateDiagnosticFigures,return;end
 % A separate diagnostic, not a manuscript panel. Same full native axes
 % side by side, with and without the frozen geometry.

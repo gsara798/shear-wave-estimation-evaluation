@@ -11,8 +11,9 @@ tickStep=.5;if diff(lim)>3,tickStep=1;end
 yt=ceil(lim(1)/tickStep)*tickStep:tickStep:lim(2);
 if numel(yt)<2,yt=linspace(lim(1),lim(2),3);end
 % Fixed physical figure size; one shared legend, individual frequency labels.
+paper=reqml.viz.paperMapTheme();
 width=theme.figure.double_column_width_in;figureHeight=3.35;
-left=.15;right=.018;smallGap=.018;groupGap=.035;
+left=.15;right=.018;smallGap=.018;groupGap=.065;
 w=(1-left-right-2*smallGap-groupGap)/4;
 xs=left+[0,w+smallGap,2*w+smallGap+groupGap,3*w+2*smallGap+groupGap];
 ys=[.58 .235];h=.285;
@@ -82,7 +83,7 @@ for withSD=[true false]
     for col=1:4
         annotation(f,"textbox",[xs(col) .132 w .045],"String","Frequency (Hz)", ...
             "EdgeColor","none","HorizontalAlignment","center","VerticalAlignment","middle", ...
-            "FontSize",8,"FontWeight","normal","Margin",0);
+            "FontSize",paper.style.label_size_pt,"FontWeight","normal","Margin",0);
     end
     % Geometry labels identify the two manuscript panels below their axes.
     groupLabels=["(a) Bilayer","(b) Inclusion"];
@@ -90,13 +91,10 @@ for withSD=[true false]
         groupLeft=xs(2*g-1);groupWidth=2*w+smallGap;
         annotation(f,"textbox",[groupLeft .042 groupWidth .045],"String",groupLabels(g), ...
             "EdgeColor","none","HorizontalAlignment","center","VerticalAlignment","middle", ...
-            "FontSize",9,"FontWeight","normal","Margin",0);
+            "FontSize",paper.style.label_size_pt,"FontWeight","normal","Margin",0);
     end
-    % Separate the geometry groups without intersecting the axes or legend.
-    sepX=xs(2)+w+groupGap/2;
-    annotation(f,"line",[sepX sepX],[.04 .925],"Color",[.65 .65 .65], ...
-        "LineStyle","--","LineWidth",.7);
     reqml.viz.applyFigureStyle(f,theme);
+    reqml.viz.applyPaperTypography(f,findall(f,"Type","axes"));
     % Render a single vector-safe legend independently of the data axes.
     drawHeaderLegend(f,methods,labels,colors,theme,width);
     drawnow;
@@ -119,7 +117,8 @@ ax=axes(f,"Units","normalized","Position",legendPos,"XLim",[0 available], ...
     "YLim",[0 1],"Visible","off","Color","none");
 hold(ax,"on");
 n=numel(methods);txt=gobjects(1,n);labelWidths=zeros(1,n);
-fontSize=7.25;keyWidth=18;keyGap=4;entryGap=9;
+paper=reqml.viz.paperMapTheme();
+fontSize=paper.style.legend_size_pt;keyWidth=18;keyGap=4;entryGap=9;
 for m=1:n
     txt(m)=text(ax,0,.5,labels(m),"FontName",theme.style.font_name, ...
         "FontSize",fontSize,"FontWeight","normal","Interpreter","none", ...

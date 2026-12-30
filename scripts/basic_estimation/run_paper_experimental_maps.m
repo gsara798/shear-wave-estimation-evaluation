@@ -20,7 +20,7 @@ arguments
     o.IncludeIntermediate (1,1) logical = true
     o.PanelMode (1,1) string {mustBeMember(o.PanelMode,["all","full","directional","diffuse"])} = "all"
     % Physical gaps in inches; no changes to native image coordinates.
-    o.HorizontalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .045
+    o.HorizontalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .060
     o.VerticalGapIn (1,1) double {mustBeNonnegative,mustBeFinite} = .065
     o.ShowBmodeOverlay (1,1) logical = true
     o.BmodeRangeDB (1,2) double = [-60 0]
@@ -49,7 +49,7 @@ ids=cases.case_id';dates=cases.date_folder';folders=cases.experiment_folder';
 bounds=cases.roi_bounds_mm;
 names=["bmode","wavefield",methods.name'];
 headers=[{"B-mode","Wavefield"},cellstr(methods.map_label')];
-headers{names=="adaptive_req_masked"}=["Adaptive REQ";"+ QM"];
+headers{names=="adaptive_req_masked"}="+ QM";
 nCols=numel(names);nRows=height(cases);nMethods=numel(C.estimators);
 rowNames={["Bilayer";"Directional-like"],["Bilayer";"Diffuse-like"], ...
     ["Inclusion";"Directional-like"],["Inclusion";"Diffuse-like"]};
@@ -114,7 +114,7 @@ mkdir(out);writetable(A,fullfile(out,"map_sources.csv"));
 % Preserve separate bilayer and inclusion depths and physical aspect ratios.
 px=cell(nRows,nCols);pz=cell(nRows,nCols);E=table();
 % Match the k-Wave map margins. Keep room for the x label above the scales.
-left=.58;right=.10;bottom=.90;top=.38;gy=o.VerticalGapIn;w=t.figure.double_column_width_in;
+left=.58;right=.10;bottom=.90;top=.26;gy=o.VerticalGapIn;w=t.figure.double_column_width_in;
 gx=o.HorizontalGapIn*ones(1,nCols-1);aw=(w-left-right-sum(gx))/nCols;
 assert(aw>0,"Horizontal gap leaves no space for panels.");
 xpos=left+[0 cumsum(aw+gx)];
@@ -221,7 +221,7 @@ for i=1:n
 end
 % Short scales need clearance between the B-mode and wavefield endpoints.
 % Use the same vertical placement as the k-Wave maps (dimensions in inches).
-barY=.48;barH=.065;inset=t.style.font_size_pt/72/2;
+barY=.48;barH=.065;inset=.65*t.style.font_size_pt/72;
 barWidth=aw-2*inset;
 assert(barWidth>0,"Horizontal gap leaves no space for the color scales.");
 bars=gobjects(3,1);
@@ -239,6 +239,7 @@ span=xpos(nCols-1)+aw-xpos(4);
 bars(3)=mapScale(f,ax(n,nCols),[xpos(4) barY span barH], ...
     ticks,"%.1f","SWS (m/s)");
 reqml.viz.applyPaperMapStyle(f,[ax(:);bars],t);
+reqml.viz.applyPaperTypography(f,[ax(:);bars]);
 drawnow;
 if ~hybridPDF || ~any(o.Formats=="pdf")
     reqml.viz.exportFigure(f,stem, ...
@@ -246,52 +247,8 @@ if ~hybridPDF || ~any(o.Formats=="pdf")
     return
 end
 
-% Keep the native PNG as a visual reference before preparing the PDF.
-if any(o.Formats=="png")
-    reqml.viz.exportFigure(f,stem,Formats="png",ResolutionDPI=o.ResolutionDPI);
-end
-% B-mode in column 1 is already opaque. Its ROI rectangles stay vector.
-% Composite only image layers with AlphaData, never the axes or labels.
-for i=1:n
-    for k=2:nCols
-        flattenMapLayers(ax(i,k),o.ResolutionDPI);
-    end
-end
-drawnow;
-reqml.viz.exportFigure(f,stem,Formats="pdf",PdfContentType="vector");
-end
-
-function flattenMapLayers(ax,dpi)
-% Render at the panel's physical size. MATLAB handles each layer's native
-% XData, YData and alpha mask, including gaps where only B-mode is visible.
-layers=ax.Children;
-layers=layers(isgraphics(layers,"image"));
-assert(~isempty(layers),"Missing experimental map layer.");
-sz=ax.Position(3:4); % exportLayout uses inches
-canvas=figure("Visible","off","Color",ax.Color,"PaperUnits","inches", ...
-    "PaperPosition",[0 0 sz],"PaperPositionMode","manual");
-cleanup=onCleanup(@()close(canvas)); %#ok<NASGU>
-viewAx=axes(canvas,"Units","normalized","Position",[0 0 1 1], ...
-    "PositionConstraint","innerposition","Visible","off","Color",ax.Color, ...
-    "XLim",ax.XLim,"YLim",ax.YLim,"YDir",ax.YDir,"CLim",ax.CLim);
-colormap(viewAx,colormap(ax));
-% Children are listed front to back. Draw the background first.
-for j=numel(layers):-1:1
-    copyobj(layers(j),viewAx);
-end
-drawnow;
-rgb=print(canvas,"-RGBImage",sprintf("-r%d",dpi));
-assert(size(rgb,3)==3 && size(rgb,1)>1 && size(rgb,2)>1, ...
-    "Could not render the experimental map as RGB.");
-
-% Image coordinates refer to pixel centers. Align the outer pixel edges
-% with the original physical limits and leave the axis decorations intact.
-x=ax.XLim;z=ax.YLim;
-xc=x+[1 -1]*diff(x)/(2*size(rgb,2));
-zc=z+[1 -1]*diff(z)/(2*size(rgb,1));
-if ax.YDir=="normal",zc=fliplr(zc);end
-delete(layers);
-image("Parent",ax,"XData",xc,"YData",zc,"CData",rgb);
+% Column 1 is opaque, with vector ROI rectangles.
+reqml.viz.exportHybridFigure(f,stem,ax(:,2:end),o.Formats,o.ResolutionDPI);
 end
 
 function a=mapScale(f,source,pos,values,fmt,caption)
